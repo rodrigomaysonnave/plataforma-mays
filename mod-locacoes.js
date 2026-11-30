@@ -402,7 +402,7 @@
             <span class="ini-sub">${brl(cb.aluguel)}</span></li>
           ${itens.map((i, k) => `<li><span class="ini-txt">${esc(i.descricao || 'Ajuste')}<div class="cad-end-sub">${origem(i, c)} · ${esc(rot(DESTINOS, destinoDe(i)).toLowerCase())}</div>${i.motivo ? `<div class="cad-end-sub lo-motivo">Motivo: ${esc(i.motivo)}</div>` : ''}</span>
             <span class="ini-sub">${brl(i.valor)}</span>
-            ${editavel ? `<button class="btn btn-mini btn-remover" data-tira-item="${k}">Tirar</button>` : ''}</li>`).join('')}
+            ${editavel ? `<button class="btn btn-mini" data-edita-item="${k}">Alterar</button><button class="btn btn-mini btn-remover" data-tira-item="${k}">Tirar</button>` : ''}</li>`).join('')}
         </ul>
         ${editavel ? `
         <div class="lo-add lo-avulso">
@@ -500,6 +500,49 @@
       }
       await salvarItens(cb, itens);
       recarregar();
+    }));
+    alvo.querySelectorAll('[data-edita-item]').forEach(b => b.addEventListener('click', () => {
+      const cb = cobDe(b);
+      const k = Number(b.dataset.editaItem);
+      const it = (cb.itens || [])[k];
+      const li = b.closest('li');
+      li.classList.add('lo-editando');
+      li.innerHTML = `<div class="lo-add lo-avulso" style="width:100%">
+        <input type="text" class="lo-ed-desc" value="${esc(it.descricao || '')}" placeholder="Lançamento">
+        <input type="text" class="lo-av-motivo lo-ed-motivo" value="${esc(it.motivo || '')}" placeholder="Motivo: o que está sendo cobrado">
+        <input type="number" step="0.01" class="lo-av-val lo-ed-val" value="${Number(it.valor)}">
+        <select class="lo-ed-dest">${opts(DESTINOS, destinoDe(it))}</select>
+        <button class="btn btn-primario lo-ed-salvar">Salvar</button>
+        <button class="btn lo-ed-cancelar">Cancelar</button></div>`;
+      li.querySelector('.lo-ed-cancelar').addEventListener('click', recarregar);
+      li.querySelector('.lo-ed-salvar').addEventListener('click', async () => {
+        const q = s => li.querySelector(s);
+        const valor = num(q('.lo-ed-val').value);
+        const descricao = q('.lo-ed-desc').value.trim();
+        if (!descricao || valor == null) return avisar('Informe a descrição e o valor.');
+        const motivo = q('.lo-ed-motivo').value.trim();
+        const novo = { ...it, descricao, valor, destino: q('.lo-ed-dest').value };
+        if (motivo) novo.motivo = motivo; else delete novo.motivo;
+        const itens = [...cb.itens]; itens[k] = novo;
+        const ct = D.contrato(cb.contrato_id);
+        // Fixo do contrato: pergunta se vale para os próximos meses também.
+        const fx = (ct.itens_fixos || []).findIndex(f => f.descricao === it.descricao && Number(f.valor) === Number(it.valor));
+        if (fx >= 0 && confirm(`"${it.descricao}" é lançamento fixo do contrato. Alterar também nos próximos meses?\n\nOK = alterar no contrato. Cancelar = alterar só neste mês.`)) {
+          const fixos = [...ct.itens_fixos];
+          fixos[fx] = { ...fixos[fx], descricao, valor, destino: novo.destino, ...(motivo ? { motivo } : {}) };
+          if (!motivo) delete fixos[fx].motivo;
+          await db(supabaseClient.from('locacao_contrato').update({ itens_fixos: fixos }).eq('id', ct.id), 'alterar o fixo do contrato');
+        }
+        // Avulso parcelado criado neste mês: acompanha as parcelas seguintes.
+        if (it.avulso_id) {
+          await db(supabaseClient.from('locacao_avulso').update({
+            descricao: descricao.replace(/\s\(\d+\/\d+\)$/, ''), valor, destino: novo.destino, obs: motivo || null,
+          }).eq('id', it.avulso_id).eq('competencia_inicio', cb.competencia), 'alterar o lançamento parcelado');
+        }
+        await salvarItens(cb, itens);
+        avisar('Lançamento alterado.');
+        recarregar();
+      });
     }));
     alvo.querySelectorAll('.lo-av-add').forEach(b => b.addEventListener('click', async () => {
       const cb = cobDe(b);
