@@ -777,6 +777,90 @@
   // ══════════════════════════════════════════════════════════════════
   // CONTRATOS
   // ══════════════════════════════════════════════════════════════════
+  // ── Rescisão antecipada ─────────────────────────────────────────────
+  // Calcula a multa proporcional ao tempo que falta (art. 4º da Lei 8.245/91),
+  // a diária extra (aluguel e itens fixos pagos por conta) e, ao confirmar,
+  // lança tudo na próxima cobrança aberta e marca o contrato como rescindido.
+  const r2 = x => Math.round(x * 100) / 100;
+  function mesesRestantes(saida, fim) {
+    if (!fim || !saida) return 0;
+    const limite = somaDias(fim, 1);
+    let m = 0;
+    while (somarMeses(saida, m + 1) <= limite) m++;
+    return r2(m + Math.max(0, dias(somarMeses(saida, m), limite)) / 30);
+  }
+  function abrirRescisao(D, c, box) {
+    const abertas = D.cobrancas.filter(x => x.contrato_id === c.id && !x.pago_em && !x.cancelada && !x.asaas_id)
+      .sort((a, b) => a.vencimento.localeCompare(b.vencimento));
+    const cb = abertas[0];
+    const rotulo = D.rotulo(c);
+    box.innerHTML = `
+      <div class="ficha-secao"><div class="ficha-secao-topo"><h3>Rescisão antecipada</h3>
+        <p>Calcula a multa proporcional ao tempo que falta e a diária extra, lança na próxima cobrança aberta e encerra o contrato.</p></div>
+        <div class="ficha-grade">
+          <div class="campo"><label>Data de saída (entrega das chaves)</label><input type="date" id="rsSaida" value="${hoje()}"></div>
+          <div class="campo"><label>Diárias extras a cobrar</label><input type="number" min="0" step="1" id="rsDias" value="0">
+            <p class="campo-dica">Dias de ocupação além do período já pago. Entram aluguel e itens fixos pagos por conta, proporcionais ao mês.</p></div>
+          <div class="campo"><label>Multa de quantos aluguéis</label><input type="number" step="0.5" id="rsNAlug" value="${Number(c.multa_rescisoria_alugueis ?? 3)}"></div>
+          <div class="campo"><label>Meses que faltam</label><input type="number" step="0.01" id="rsMeses" value="0">
+            <p class="campo-dica">Calculado até o fim do contrato (${dataBr(c.fim)}). Pode ajustar.</p></div>
+          <div class="campo"><label>Destino da multa</label><select id="rsDest">${opts(DESTINOS, 'proprietario')}</select></div>
+          <div class="campo"><label><input type="checkbox" id="rsIsenta"> Sem multa (transferência de trabalho, art. 4º, parágrafo único)</label></div>
+        </div>
+        <div style="padding:0 20px 12px"><div id="rsPrevia"></div>
+          <p class="campo-dica">${cb ? `Entra na cobrança de ${esc(mesBr(cb.competencia))} (vence ${dataBr(cb.vencimento)}), ainda não emitida.`
+            : '<strong class="ini-vencida">Não há cobrança aberta (sem emitir) neste contrato. Gere a do mês em Lançamentos do mês e volte aqui.</strong>'}</p>
+          <div class="lo-acoes"><button class="btn btn-primario" id="rsConfirmar"${cb ? '' : ' disabled'}>Rescindir e lançar</button>
+            <button class="btn" id="rsCancelar">Cancelar</button></div></div></div>`;
+    const q = i => box.querySelector('#' + i);
+    let mesesManual = false;
+    const calcular = () => {
+      const saida = q('rsSaida').value;
+      if (!mesesManual) q('rsMeses').value = mesesRestantes(saida, c.fim);
+      const prazo = Number(c.prazo_meses) || 12;
+      const meses = Number(q('rsMeses').value) || 0;
+      const multa = q('rsIsenta').checked ? 0 : r2((Number(q('rsNAlug').value) || 0) * Number(c.aluguel) * Math.min(meses, prazo) / prazo);
+      const nd = Number(q('rsDias').value) || 0;
+      const ref = saida || hoje();
+      const diasMes = new Date(Number(ref.slice(0, 4)), Number(ref.slice(5, 7)), 0).getDate();
+      const itens = [];
+      if (multa > 0) itens.push({ descricao: 'Multa rescisória', valor: multa, destino: q('rsDest').value,
+        motivo: `${q('rsNAlug').value} aluguéis (${brl(Number(q('rsNAlug').value) * Number(c.aluguel))}) × ${meses}/${prazo} meses que faltam, saída em ${dataBr(saida)} (Cláusula de multa rescisória, art. 4º da Lei 8.245/91)` });
+      if (nd > 0) {
+        const txt = `${nd} diária(s) extra(s) a partir de ${dataBr(saida)}`;
+        itens.push({ descricao: 'Aluguel proporcional', valor: r2(Number(c.aluguel) * nd / diasMes), destino: 'proprietario',
+          motivo: `${txt}: ${brl(c.aluguel)} ÷ ${diasMes} × ${nd}` });
+        (c.itens_fixos || []).filter(f => ['conta', 'reembolso'].includes(destinoDe(f))).forEach(f =>
+          itens.push({ descricao: `${f.descricao} proporcional`, valor: r2(Number(f.valor) * nd / diasMes), destino: destinoDe(f),
+            motivo: `${txt}: ${brl(f.valor)} ÷ ${diasMes} × ${nd}` }));
+      }
+      q('rsPrevia').innerHTML = itens.length
+        ? `<ul class="ini-lista lo-lista">${itens.map(i => `<li><span class="ini-txt">${esc(i.descricao)}<div class="cad-end-sub">${esc(rot(DESTINOS, i.destino))} · ${esc(i.motivo)}</div></span><span class="ini-sub">${brl(i.valor)}</span></li>`).join('')}</ul>
+           <p class="rel-nota">Total lançado: <strong>${brl(itens.reduce((t, i) => t + i.valor, 0))}</strong></p>`
+        : '<p class="ini-vazio">Nada a lançar além de encerrar o contrato.</p>';
+      return { itens, saida };
+    };
+    ['rsSaida', 'rsDias', 'rsNAlug', 'rsDest', 'rsIsenta'].forEach(i => q(i).addEventListener('input', calcular));
+    q('rsMeses').addEventListener('input', () => { mesesManual = true; calcular(); });
+    q('rsSaida').addEventListener('input', () => { mesesManual = false; calcular(); });
+    calcular();
+    q('rsCancelar').addEventListener('click', () => { box.innerHTML = ''; });
+    q('rsConfirmar').addEventListener('click', async () => {
+      const { itens, saida } = calcular();
+      if (!saida) return avisar('Informe a data de saída.');
+      if (!confirm(`Rescindir o contrato ${c.numero} (${rotulo}) com saída em ${dataBr(saida)} e lançar ${itens.length} item(ns) na cobrança de ${mesBr(cb.competencia)}?`)) return;
+      await db(supabaseClient.from('locacao_cobranca').update({ itens: [...(cb.itens || []), ...itens] }).eq('id', cb.id), 'lançar a rescisão na cobrança');
+      const multa = itens.find(i => i.descricao === 'Multa rescisória');
+      await db(supabaseClient.from('locacao_contrato').update({
+        situacao: 'rescindido', encerrado_em: saida,
+        motivo_encerramento: `Rescisão antecipada pelo locatário, entrega do imóvel em ${dataBr(saida)}.${multa ? ` Multa rescisória de ${brl(multa.valor)}.` : ' Sem multa.'}`,
+      }).eq('id', c.id), 'encerrar o contrato');
+      avisar('Contrato rescindido e lançamentos feitos na cobrança.');
+      mesEscolhido = cb.vencimento.slice(0, 7);
+      Plataforma.irPara('locacoes', 'mes');
+    });
+  }
+
   async function montarContratos(alvo) {
     const D = await carregar();
     const ordem = { ativo: 0, aviso: 1, rascunho: 2, encerrado: 3, rescindido: 4 };
@@ -819,7 +903,8 @@
 
     alvoEl.innerHTML = `
       ${topo(novo ? 'Novo contrato de locação' : `Contrato ${c.numero} · ${esc(D.rotulo(c))}`, novo ? 'Salve primeiro; partes e documentos entram depois.' : '',
-        `<button class="btn" id="lfVoltar">Voltar</button><button class="btn btn-primario" id="lfSalvar">Salvar</button>`)}
+        `<button class="btn" id="lfVoltar">Voltar</button>${!novo && ['ativo', 'aviso'].includes(c.situacao) ? '<button class="btn btn-remover" id="lfRescindir">Rescindir contrato</button>' : ''}<button class="btn btn-primario" id="lfSalvar">Salvar</button>`)}
+      <div id="lfRescisaoBox"></div>
 
       <div class="ficha-secao"><div class="ficha-secao-topo"><h3>Imóvel e situação</h3></div><div class="ficha-grade">
         ${campo('Apelido curto', inp('lfRot', 'imovel_rotulo', 'text', 'placeholder="603G, Village 21D"'))}
@@ -955,6 +1040,7 @@
       desenharFixos();
     });
     g('lfVoltar').addEventListener('click', () => Plataforma.irPara('locacoes', 'contratos'));
+    if (g('lfRescindir')) g('lfRescindir').addEventListener('click', () => abrirRescisao(D, c, g('lfRescisaoBox')));
     g('lfSalvar').addEventListener('click', async () => {
       const dados = {
         imovel_rotulo: g('lfRot').value.trim() || null, situacao: g('lfSit').value, finalidade: g('lfFin').value,
