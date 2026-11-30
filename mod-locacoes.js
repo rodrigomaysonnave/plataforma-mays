@@ -387,19 +387,19 @@
         : emitida ? `<span class="cad-selo ${atras ? 'cad-selo-restrito' : asCls}">${esc(atras ? `atrasada ${dias(cb.vencimento, d)} dias` : asTxt)}</span>`
         : atras ? `<span class="cad-selo cad-selo-restrito">atrasada ${dias(cb.vencimento, d)} dias</span>`
         : '<span class="cad-selo cad-selo-mural">ainda não emitida</span>';
-      const msg = `Olá, ${primeiroNome(loc && loc.nome)}! Segue o aluguel de ${mesBr(cb.competencia)} do ${D.rotulo(c)}: ${brl(totalDe(cb))}, com vencimento em ${dataBr(cb.vencimento)}. Para pagar por Pix ou boleto: ${cb.asaas_link || ''} Obrigado! Maysonnave Imóveis`;
+      const msg = `Olá, ${primeiroNome(loc && loc.nome)}! Segue ${cb.tipo === 'rescisao' ? 'a cobrança da rescisão do contrato' : `o aluguel de ${mesBr(cb.competencia)}`} do ${D.rotulo(c)}: ${brl(totalDe(cb))}, com vencimento em ${dataBr(cb.vencimento)}. Para pagar por Pix ou boleto: ${cb.asaas_link || ''} Obrigado! Maysonnave Imóveis`;
       const itens = cb.itens || [];
       return `
       <div class="ficha-secao lo-cartao" data-cob="${cb.id}">
         <div class="lo-cartao-topo">
-          <div><h3>${esc(D.rotulo(c))}${cb.intermediacao ? ' <span class="cad-selo cad-selo-mural">1º aluguel</span>' : ''}</h3>
+          <div><h3>${esc(D.rotulo(c))}${cb.intermediacao ? ' <span class="cad-selo cad-selo-mural">1º aluguel</span>' : ''}${cb.tipo === 'rescisao' ? ' <span class="cad-selo cad-selo-restrito">Rescisão de contrato</span>' : ''}</h3>
             <p>${esc(locs.map(p => p.pessoa.nome).join(', ') || 'sem locatário')} · ref. ${esc(mesBr(cb.competencia))} ·
               vence <strong class="${atras ? 'ini-vencida' : ''}">${dataBr(cb.vencimento)}</strong></p></div>
           <div class="lo-cartao-total">${brl(totalDe(cb))}${cb.pago_em && Number(cb.valor_pago) !== totalDe(cb) ? `<span>pago ${brl(cb.valor_pago)}</span>` : ''}${situ}</div>
         </div>
         <ul class="ini-lista lo-lista lo-itens">
-          <li><span class="ini-txt">Aluguel<div class="cad-end-sub">fixo · vai para o proprietário (com taxa)</div></span>
-            <span class="ini-sub">${brl(cb.aluguel)}</span></li>
+          ${cb.tipo === 'rescisao' && !Number(cb.aluguel) ? '' : `<li><span class="ini-txt">Aluguel<div class="cad-end-sub">fixo · vai para o proprietário (com taxa)</div></span>
+            <span class="ini-sub">${brl(cb.aluguel)}</span></li>`}
           ${itens.map((i, k) => `<li><span class="ini-txt">${esc(i.descricao || 'Ajuste')}<div class="cad-end-sub">${origem(i, c)} · ${esc(rot(DESTINOS, destinoDe(i)).toLowerCase())}</div>${i.motivo ? `<div class="cad-end-sub lo-motivo">Motivo: ${esc(i.motivo)}</div>` : ''}</span>
             <span class="ini-sub">${brl(i.valor)}</span>
             ${editavel ? `<button class="btn btn-mini" data-edita-item="${k}">Alterar</button><button class="btn btn-mini btn-remover" data-tira-item="${k}">Tirar</button>` : ''}</li>`).join('')}
@@ -790,13 +790,12 @@
     return r2(m + Math.max(0, dias(somarMeses(saida, m), limite)) / 30);
   }
   function abrirRescisao(D, c, box) {
-    const abertas = D.cobrancas.filter(x => x.contrato_id === c.id && !x.pago_em && !x.cancelada && !x.asaas_id)
-      .sort((a, b) => a.vencimento.localeCompare(b.vencimento));
-    const cb = abertas[0];
     const rotulo = D.rotulo(c);
+    const proxima = D.cobrancas.filter(x => x.contrato_id === c.id && x.tipo !== 'rescisao' && !x.pago_em && !x.cancelada)
+      .sort((a, b) => a.vencimento.localeCompare(b.vencimento))[0];
     box.innerHTML = `
       <div class="ficha-secao"><div class="ficha-secao-topo"><h3>Rescisão antecipada</h3>
-        <p>Calcula a multa proporcional ao tempo que falta e a diária extra, lança na próxima cobrança aberta e encerra o contrato.</p></div>
+        <p>Calcula a multa proporcional ao tempo que falta e a diária extra, cria uma cobrança separada "Rescisão de contrato" (a do aluguel normal não é alterada) e encerra o contrato.</p></div>
         <div class="ficha-grade">
           <div class="campo"><label>Data de saída (entrega das chaves)</label><input type="date" id="rsSaida" value="${hoje()}"></div>
           <div class="campo"><label>Diárias extras a cobrar</label><input type="number" min="0" step="1" id="rsDias" value="0">
@@ -805,12 +804,12 @@
           <div class="campo"><label>Meses que faltam</label><input type="number" step="0.01" id="rsMeses" value="0">
             <p class="campo-dica">Calculado até o fim do contrato (${dataBr(c.fim)}). Pode ajustar.</p></div>
           <div class="campo"><label>Destino da multa</label><select id="rsDest">${opts(DESTINOS, 'proprietario')}</select></div>
+          <div class="campo"><label>Vencimento da cobrança de rescisão</label><input type="date" id="rsVenc" value="${proxima ? proxima.vencimento : somaDias(hoje(), 5)}"></div>
           <div class="campo"><label><input type="checkbox" id="rsIsenta"> Sem multa (transferência de trabalho, art. 4º, parágrafo único)</label></div>
         </div>
         <div style="padding:0 20px 12px"><div id="rsPrevia"></div>
-          <p class="campo-dica">${cb ? `Entra na cobrança de ${esc(mesBr(cb.competencia))} (vence ${dataBr(cb.vencimento)}), ainda não emitida.`
-            : '<strong class="ini-vencida">Não há cobrança aberta (sem emitir) neste contrato. Gere a do mês em Lançamentos do mês e volte aqui.</strong>'}</p>
-          <div class="lo-acoes"><button class="btn btn-primario" id="rsConfirmar"${cb ? '' : ' disabled'}>Rescindir e lançar</button>
+          <p class="campo-dica">A cobrança da rescisão leva a tarifa bancária dela e é emitida à parte no Asaas.</p>
+          <div class="lo-acoes"><button class="btn btn-primario" id="rsConfirmar">Rescindir e criar cobrança</button>
             <button class="btn" id="rsCancelar">Cancelar</button></div></div></div>`;
     const q = i => box.querySelector('#' + i);
     let mesesManual = false;
@@ -838,9 +837,11 @@
         ? `<ul class="ini-lista lo-lista">${itens.map(i => `<li><span class="ini-txt">${esc(i.descricao)}<div class="cad-end-sub">${esc(rot(DESTINOS, i.destino))} · ${esc(i.motivo)}</div></span><span class="ini-sub">${brl(i.valor)}</span></li>`).join('')}</ul>
            <p class="rel-nota">Total lançado: <strong>${brl(itens.reduce((t, i) => t + i.valor, 0))}</strong></p>`
         : '<p class="ini-vazio">Nada a lançar além de encerrar o contrato.</p>';
+      // A cobrança de rescisão é emitida à parte: leva a tarifa bancária própria.
+      (c.itens_fixos || []).filter(f => destinoDe(f) === 'imobiliaria').forEach(f => itens.push({ ...f }));
       return { itens, saida };
     };
-    ['rsSaida', 'rsDias', 'rsNAlug', 'rsDest', 'rsIsenta'].forEach(i => q(i).addEventListener('input', calcular));
+    ['rsSaida', 'rsDias', 'rsNAlug', 'rsDest', 'rsIsenta', 'rsVenc'].forEach(i => q(i).addEventListener('input', calcular));
     q('rsMeses').addEventListener('input', () => { mesesManual = true; calcular(); });
     q('rsSaida').addEventListener('input', () => { mesesManual = false; calcular(); });
     calcular();
@@ -848,15 +849,19 @@
     q('rsConfirmar').addEventListener('click', async () => {
       const { itens, saida } = calcular();
       if (!saida) return avisar('Informe a data de saída.');
-      if (!confirm(`Rescindir o contrato ${c.numero} (${rotulo}) com saída em ${dataBr(saida)} e lançar ${itens.length} item(ns) na cobrança de ${mesBr(cb.competencia)}?`)) return;
-      await db(supabaseClient.from('locacao_cobranca').update({ itens: [...(cb.itens || []), ...itens] }).eq('id', cb.id), 'lançar a rescisão na cobrança');
+      const venc = q('rsVenc').value;
+      if (!venc) return avisar('Informe o vencimento da cobrança de rescisão.');
+      if (!confirm(`Rescindir o contrato ${c.numero} (${rotulo}) com saída em ${dataBr(saida)} e criar a cobrança "Rescisão de contrato" com vencimento em ${dataBr(venc)}?`)) return;
+      await db(supabaseClient.from('locacao_cobranca').insert({
+        contrato_id: c.id, competencia: saida.slice(0, 8) + '01', vencimento: venc, aluguel: 0, tipo: 'rescisao', obs: 'Rescisão de contrato', itens,
+      }), 'criar a cobrança de rescisão');
       const multa = itens.find(i => i.descricao === 'Multa rescisória');
       await db(supabaseClient.from('locacao_contrato').update({
         situacao: 'rescindido', encerrado_em: saida,
         motivo_encerramento: `Rescisão antecipada pelo locatário, entrega do imóvel em ${dataBr(saida)}.${multa ? ` Multa rescisória de ${brl(multa.valor)}.` : ' Sem multa.'}`,
       }).eq('id', c.id), 'encerrar o contrato');
-      avisar('Contrato rescindido e lançamentos feitos na cobrança.');
-      mesEscolhido = cb.vencimento.slice(0, 7);
+      avisar('Contrato rescindido e cobrança de rescisão criada, pronta para emitir.');
+      mesEscolhido = venc.slice(0, 7);
       Plataforma.irPara('locacoes', 'mes');
     });
   }
