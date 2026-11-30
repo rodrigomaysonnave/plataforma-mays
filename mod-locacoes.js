@@ -400,13 +400,14 @@
         <ul class="ini-lista lo-lista lo-itens">
           <li><span class="ini-txt">Aluguel<div class="cad-end-sub">fixo · vai para o proprietário (com taxa)</div></span>
             <span class="ini-sub">${brl(cb.aluguel)}</span></li>
-          ${itens.map((i, k) => `<li><span class="ini-txt">${esc(i.descricao || 'Ajuste')}<div class="cad-end-sub">${origem(i, c)} · ${esc(rot(DESTINOS, destinoDe(i)).toLowerCase())}</div></span>
+          ${itens.map((i, k) => `<li><span class="ini-txt">${esc(i.descricao || 'Ajuste')}<div class="cad-end-sub">${origem(i, c)} · ${esc(rot(DESTINOS, destinoDe(i)).toLowerCase())}</div>${i.motivo ? `<div class="cad-end-sub lo-motivo">Motivo: ${esc(i.motivo)}</div>` : ''}</span>
             <span class="ini-sub">${brl(i.valor)}</span>
             ${editavel ? `<button class="btn btn-mini btn-remover" data-tira-item="${k}">Tirar</button>` : ''}</li>`).join('')}
         </ul>
         ${editavel ? `
         <div class="lo-add lo-avulso">
-          <input type="text" class="lo-av-desc" placeholder="Lançamento avulso (condomínio de outubro, reparo, desconto)">
+          <input type="text" class="lo-av-desc" placeholder="Lançamento avulso (multa rescisória, reparo, desconto)">
+          <input type="text" class="lo-av-motivo" placeholder="Motivo: o que está sendo cobrado">
           <input type="number" step="0.01" class="lo-av-val" placeholder="Valor">
           <select class="lo-av-dest">${opts(DESTINOS, 'conta')}</select>
           <select class="lo-av-rep" title="Repetir nos próximos meses">${[1, 2, 3, 4, 5, 6, 10, 12].map(n => `<option value="${n}">${n === 1 ? 'Só este mês' : `Em ${n} meses`}</option>`).join('')}</select>
@@ -500,14 +501,15 @@
       const descricao = q('.lo-av-desc').value.trim();
       const valor = num(q('.lo-av-val').value);
       const destino = q('.lo-av-dest').value;
+      const motivo = q('.lo-av-motivo').value.trim();
       const parcelas = Number(q('.lo-av-rep').value);
       if (!descricao || valor == null) return avisar('Informe a descrição e o valor do lançamento.');
-      let item = { descricao, valor, destino };
+      let item = { descricao, valor, destino, ...(motivo ? { motivo } : {}) };
       if (parcelas > 1) {
         const r = await db(supabaseClient.from('locacao_avulso').insert({
-          contrato_id: cb.contrato_id, descricao, valor, destino, competencia_inicio: cb.competencia, parcelas,
+          contrato_id: cb.contrato_id, descricao, valor, destino, competencia_inicio: cb.competencia, parcelas, obs: motivo || null,
         }).select('id'), 'criar o lançamento parcelado');
-        item = { descricao: `${descricao} (1/${parcelas})`, valor, destino, avulso_id: r[0].id };
+        item = { descricao: `${descricao} (1/${parcelas})`, valor, destino, avulso_id: r[0].id, ...(motivo ? { motivo } : {}) };
       }
       await salvarItens(cb, [...(cb.itens || []), item]);
       avisar(parcelas > 1 ? `Lançado. Entra também nas próximas ${parcelas - 1} cobranças.` : 'Lançado.');
@@ -608,7 +610,7 @@
     const fr = Number(r.percentual) / 100;
     const linhas = [
       ['Aluguel', Number(cb.aluguel) * fr],
-      ...(cb.itens || []).filter(i => ['proprietario', 'reembolso'].includes(destinoDe(i))).map(i => [i.descricao || 'Ajuste', Number(i.valor) * fr]),
+      ...(cb.itens || []).filter(i => ['proprietario', 'reembolso'].includes(destinoDe(i))).map(i => [(i.descricao || 'Ajuste') + (i.motivo ? ` (${i.motivo})` : ''), Number(i.valor) * fr]),
       ...(Number(cb.multa) ? [['Multa por atraso', Number(cb.multa) * fr]] : []),
       ...(Number(cb.juros) ? [['Juros por atraso', Number(cb.juros) * fr]] : []),
       [cb.intermediacao ? 'Intermediação (1º aluguel)' : `Taxa de administração (${c.taxa_adm_pct}%)`, -Number(r.taxa)],
@@ -670,6 +672,7 @@
         <div style="padding:14px 20px" id="lcItens"></div>
         ${travada ? '' : `<div style="padding:0 20px 16px;display:flex;gap:8px;flex-wrap:wrap">
           <input type="text" id="lcItDesc" placeholder="Descrição" style="flex:2;min-width:160px">
+          <input type="text" id="lcItMotivo" placeholder="Motivo: o que está sendo cobrado" style="flex:2;min-width:160px">
           <input type="number" step="0.01" id="lcItVal" placeholder="Valor" style="flex:1;min-width:100px">
           <select id="lcItDest">${opts(DESTINOS, 'proprietario')}</select>
           <button class="btn" id="lcItAdd">Adicionar</button></div>`}
@@ -678,7 +681,7 @@
 
     const desenharItens = () => {
       document.getElementById('lcItens').innerHTML = itens.length ? `<ul class="ini-lista">${itens.map((i, k) => `
-        <li><span class="ini-txt">${esc(i.descricao || 'Ajuste')}<div class="cad-end-sub">${esc(rot(DESTINOS, destinoDe(i)))}</div></span><span class="ini-sub">${brl(i.valor)}</span>
+        <li><span class="ini-txt">${esc(i.descricao || 'Ajuste')}<div class="cad-end-sub">${esc(rot(DESTINOS, destinoDe(i)))}</div>${i.motivo ? `<div class="cad-end-sub lo-motivo">Motivo: ${esc(i.motivo)}</div>` : ''}</span><span class="ini-sub">${brl(i.valor)}</span>
           ${travada ? '' : `<button class="btn btn-mini btn-remover" data-tira="${k}">Tirar</button>`}</li>`).join('')}</ul>`
         : '<p class="ini-vazio">Sem ajustes.</p>';
       const al = Number(document.getElementById('lcAluguel').value || 0);
@@ -692,8 +695,9 @@
     document.getElementById('lcItAdd').addEventListener('click', () => {
       const v = num(document.getElementById('lcItVal').value);
       if (v == null) return avisar('Informe o valor do ajuste.');
-      itens.push({ descricao: document.getElementById('lcItDesc').value.trim() || 'Ajuste', valor: v, destino: document.getElementById('lcItDest').value });
-      document.getElementById('lcItDesc').value = ''; document.getElementById('lcItVal').value = '';
+      const mot = document.getElementById('lcItMotivo').value.trim();
+      itens.push({ descricao: document.getElementById('lcItDesc').value.trim() || 'Ajuste', valor: v, destino: document.getElementById('lcItDest').value, ...(mot ? { motivo: mot } : {}) });
+      document.getElementById('lcItDesc').value = ''; document.getElementById('lcItMotivo').value = ''; document.getElementById('lcItVal').value = '';
       desenharItens();
     });
     document.getElementById('lcSalvar').addEventListener('click', async () => {

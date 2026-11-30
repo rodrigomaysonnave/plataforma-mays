@@ -2163,6 +2163,8 @@ span.rd-chip { cursor: default; }
 .lo-itens{padding:0 20px}
 .lo-avulso{padding:8px 20px 0}
 .lo-avulso .lo-av-desc{flex:3;min-width:180px}
+.lo-avulso .lo-av-motivo{flex:4;min-width:220px}
+.lo-motivo{font-style:italic}
 .lo-avulso .lo-av-val{width:110px}
 .lo-dica{padding:4px 20px 0;margin:0}
 .lo-acoes{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:12px 20px}
@@ -2175,7 +2177,7 @@ span.rd-chip { cursor: default; }
 .lo-repasse-linha .lo-acoes{padding:6px 0 0}
 @media (max-width:600px){
   .lo-cartao-total{align-items:flex-start}
-  .lo-avulso .lo-av-desc,.lo-avulso .lo-av-val,.lo-avulso select,.lo-avulso .btn{flex:1 1 100%;width:100%;max-width:none}
+  .lo-avulso .lo-av-desc,.lo-avulso .lo-av-motivo,.lo-avulso .lo-av-val,.lo-avulso select,.lo-avulso .btn{flex:1 1 100%;width:100%;max-width:none}
 }
 
 /* ══════════════════════════════════════════════════════════════════════
