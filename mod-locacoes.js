@@ -410,10 +410,10 @@
           <input type="text" class="lo-av-motivo" placeholder="Motivo: o que está sendo cobrado">
           <input type="number" step="0.01" class="lo-av-val" placeholder="Valor">
           <select class="lo-av-dest">${opts(DESTINOS, 'conta')}</select>
-          <select class="lo-av-rep" title="Repetir nos próximos meses">${[1, 2, 3, 4, 5, 6, 10, 12].map(n => `<option value="${n}">${n === 1 ? 'Só este mês' : `Em ${n} meses`}</option>`).join('')}</select>
+          <select class="lo-av-rep" title="Repetir nos próximos meses"><option value="1">Só este mês</option><option value="fixo">Todo mês (fica no contrato)</option>${[2, 3, 4, 5, 6, 10, 12].map(n => `<option value="${n}">Em ${n} meses</option>`).join('')}</select>
           <button class="btn lo-av-add">Lançar</button>
         </div>
-        <p class="campo-dica lo-dica">Valor negativo é desconto. "Em N meses" repete o lançamento nas próximas cobranças (parcelado).</p>` : ''}
+        <p class="campo-dica lo-dica">Valor negativo é desconto. "Todo mês" grava o lançamento no contrato e ele entra em toda cobrança futura. "Em N meses" repete só por esse período (parcelado).</p>` : ''}
         <div class="lo-acoes">
           ${editavel ? `<button class="btn btn-primario" data-emitir="${cb.id}">Emitir no Asaas</button>` : ''}
           ${emitida && !cb.pago_em ? `
@@ -487,6 +487,13 @@
       const cb = cobDe(b);
       const itens = [...(cb.itens || [])];
       const [tirado] = itens.splice(Number(b.dataset.tiraItem), 1);
+      // Fixo do contrato: tirar só deste mês ou do contrato inteiro.
+      const ct = D.contrato(cb.contrato_id);
+      const fx = (ct.itens_fixos || []).findIndex(f => f.descricao === tirado.descricao && Number(f.valor) === Number(tirado.valor));
+      if (fx >= 0 && confirm(`"${tirado.descricao}" é lançamento fixo do contrato. Tirar também dos próximos meses?\n\nOK = tirar do contrato todo. Cancelar = tirar só deste mês.`)) {
+        const fixos = [...ct.itens_fixos]; fixos.splice(fx, 1);
+        await db(supabaseClient.from('locacao_contrato').update({ itens_fixos: fixos }).eq('id', ct.id), 'tirar o fixo do contrato');
+      }
       // Avulso que começou neste mês: tirar desfaz a repetição inteira.
       if (tirado && tirado.avulso_id) {
         await db(supabaseClient.from('locacao_avulso').delete().eq('id', tirado.avulso_id).eq('competencia_inicio', cb.competencia), 'tirar o avulso');
@@ -502,7 +509,9 @@
       const valor = num(q('.lo-av-val').value);
       const destino = q('.lo-av-dest').value;
       const motivo = q('.lo-av-motivo').value.trim();
-      const parcelas = Number(q('.lo-av-rep').value);
+      const rep = q('.lo-av-rep').value;
+      const fixo = rep === 'fixo';
+      const parcelas = fixo ? 1 : Number(rep);
       if (!descricao || valor == null) return avisar('Informe a descrição e o valor do lançamento.');
       let item = { descricao, valor, destino, ...(motivo ? { motivo } : {}) };
       if (parcelas > 1) {
@@ -511,7 +520,13 @@
         }).select('id'), 'criar o lançamento parcelado');
         item = { descricao: `${descricao} (1/${parcelas})`, valor, destino, avulso_id: r[0].id, ...(motivo ? { motivo } : {}) };
       }
+      if (fixo) {
+        const ct = D.contrato(cb.contrato_id);
+        const fixos = [...(ct.itens_fixos || []), item];
+        await db(supabaseClient.from('locacao_contrato').update({ itens_fixos: fixos }).eq('id', ct.id), 'gravar o lançamento fixo no contrato');
+      }
       await salvarItens(cb, [...(cb.itens || []), item]);
+      if (fixo) return avisar('Lançado e gravado no contrato: entra em todas as próximas cobranças.'), recarregar();
       avisar(parcelas > 1 ? `Lançado. Entra também nas próximas ${parcelas - 1} cobranças.` : 'Lançado.');
       recarregar();
     }));
