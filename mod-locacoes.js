@@ -387,18 +387,18 @@
         : emitida ? `<span class="cad-selo ${atras ? 'cad-selo-restrito' : asCls}">${esc(atras ? `atrasada ${dias(cb.vencimento, d)} dias` : asTxt)}</span>`
         : atras ? `<span class="cad-selo cad-selo-restrito">atrasada ${dias(cb.vencimento, d)} dias</span>`
         : '<span class="cad-selo cad-selo-mural">ainda não emitida</span>';
-      const msg = `Olá, ${primeiroNome(loc && loc.nome)}! Segue ${cb.tipo === 'rescisao' ? 'a cobrança da rescisão do contrato' : `o aluguel de ${mesBr(cb.competencia)}`} do ${D.rotulo(c)}: ${brl(totalDe(cb))}, com vencimento em ${dataBr(cb.vencimento)}. Para pagar por Pix ou boleto: ${cb.asaas_link || ''} Obrigado! Maysonnave Imóveis`;
+      const msg = `Olá, ${primeiroNome(loc && loc.nome)}! Segue ${cb.tipo === 'rescisao' ? 'a cobrança da rescisão do contrato' : cb.tipo === 'avulsa' ? `a cobrança "${cb.obs || 'avulsa'}"` : `o aluguel de ${mesBr(cb.competencia)}`} do ${D.rotulo(c)}: ${brl(totalDe(cb))}, com vencimento em ${dataBr(cb.vencimento)}. Para pagar por Pix ou boleto: ${cb.asaas_link || ''} Obrigado! Maysonnave Imóveis`;
       const itens = cb.itens || [];
       return `
       <div class="ficha-secao lo-cartao" data-cob="${cb.id}">
         <div class="lo-cartao-topo">
-          <div><h3>${esc(D.rotulo(c))}${cb.intermediacao ? ' <span class="cad-selo cad-selo-mural">1º aluguel</span>' : ''}${cb.tipo === 'rescisao' ? ' <span class="cad-selo cad-selo-restrito">Rescisão de contrato</span>' : ''}</h3>
+          <div><h3>${esc(D.rotulo(c))}${cb.intermediacao ? ' <span class="cad-selo cad-selo-mural">1º aluguel</span>' : ''}${cb.tipo === 'rescisao' ? ' <span class="cad-selo cad-selo-restrito">Rescisão de contrato</span>' : ''}${cb.tipo === 'avulsa' ? ` <span class="cad-selo cad-selo-restrito">${esc(cb.obs || 'Cobrança avulsa')}</span>` : ''}</h3>
             <p>${esc(locs.map(p => p.pessoa.nome).join(', ') || 'sem locatário')} · ref. ${esc(mesBr(cb.competencia))} ·
               vence <strong class="${atras ? 'ini-vencida' : ''}">${dataBr(cb.vencimento)}</strong></p></div>
           <div class="lo-cartao-total">${brl(totalDe(cb))}${cb.pago_em && Number(cb.valor_pago) !== totalDe(cb) ? `<span>pago ${brl(cb.valor_pago)}</span>` : ''}${situ}</div>
         </div>
         <ul class="ini-lista lo-lista lo-itens">
-          ${cb.tipo === 'rescisao' && !Number(cb.aluguel) ? '' : `<li><span class="ini-txt">Aluguel<div class="cad-end-sub">fixo · vai para o proprietário (com taxa)</div></span>
+          ${cb.tipo !== 'aluguel' && !Number(cb.aluguel) ? '' : `<li><span class="ini-txt">Aluguel<div class="cad-end-sub">fixo · vai para o proprietário (com taxa)</div></span>
             <span class="ini-sub">${brl(cb.aluguel)}</span></li>`}
           ${itens.map((i, k) => `<li><span class="ini-txt">${esc(i.descricao || 'Ajuste')}<div class="cad-end-sub">${origem(i, c)} · ${esc(rot(DESTINOS, destinoDe(i)).toLowerCase())}</div>${i.motivo ? `<div class="cad-end-sub lo-motivo">Motivo: ${esc(i.motivo)}</div>` : ''}</span>
             <span class="ini-sub">${brl(i.valor)}</span>
