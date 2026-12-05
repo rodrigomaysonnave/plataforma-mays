@@ -2254,3 +2254,40 @@ span.rd-chip { cursor: default; }
 }
 .cfg-tema button[aria-pressed="true"] { background: var(--dourado); color: var(--tinta); }
 .cfg-tema button:focus-visible { outline: 2px solid var(--dourado); outline-offset: 2px; }
+
+/* ── Sala de guerra · na planta (mod-planta.js) ─────────────────── */
+.sp-subtitulo { margin: 18px 0 10px; font-size: 14px; color: var(--dourado); }
+.sp-rolar { overflow-x: auto; padding-bottom: 6px; }
+.sp-espelho { display: grid; gap: 6px; min-width: 820px; margin-bottom: 10px; }
+.sp-colcab { text-align: center; font-size: 12px; color: var(--texto-fraco); }
+.sp-colcab b { display: block; color: var(--texto); font-size: 13px; }
+.sp-andar { display: flex; align-items: center; justify-content: center; font-size: 12px; color: var(--texto-fraco); }
+.sp-un { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-height: 60px; padding: 8px 10px;
+  border-radius: var(--raio-p); border: 1px solid var(--borda); background: var(--superficie-2); color: var(--texto); font: inherit; text-align: left; }
+.sp-un.sp-vazia { background: transparent; border: 1px dashed #4a4a4a; }
+.sp-un.sp-oculta { visibility: hidden; }
+.sp-un.sp-disp { cursor: pointer; background: linear-gradient(180deg, #4a4536, #3c3a33); border-color: #8a7a45; }
+.sp-un.sp-disp:hover { border-color: var(--dourado); transform: translateY(-1px); }
+.sp-un.sp-vend { cursor: pointer; background: #3a2a2a; border-color: #7a3d3d; }
+.sp-n { font-weight: 700; font-size: 15px; }
+.sp-v { font-size: 12.5px; color: var(--dourado); }
+.sp-vend .sp-v { color: var(--vermelho); }
+.sp-a { font-size: 11px; color: var(--texto-fraco); }
+.sp-tag { display: inline-block; font-size: 10.5px; font-weight: 600; padding: 1px 6px; border-radius: 10px; background: #5a5a5a; margin-left: 5px; vertical-align: middle; }
+.sp-filtros, .sp-linha { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; }
+.sp-chip { background: var(--superficie-2); border: 1px solid var(--borda); color: var(--texto); padding: 6px 12px; border-radius: 20px; cursor: pointer; font: inherit; font-size: 13px; }
+.sp-chip.on { border-color: var(--dourado); color: var(--dourado); }
+.sp-aviso { background: rgba(var(--dourado-rgb), .1); border: 1px solid #8a7a45; border-radius: var(--raio-p); padding: 10px 12px; font-size: 13px; margin-bottom: 10px; }
+.sp-mini { width: 76px !important; }
+.sp-painel { width: min(760px, 100%); }
+.sp-painel input, .sp-painel textarea { width: 100%; }
+.sp-fluxo td { padding: 4px; }
+.sp-fluxo input { min-width: 60px; }
+.sp-dir { text-align: right; white-space: nowrap; }
+.sp-g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.sp-resumo { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0 6px; }
+.sp-resumo > div { background: var(--superficie-2); border-radius: var(--raio-p); padding: 10px; display: flex; flex-direction: column; }
+.sp-resumo b { font-size: 16px; }
+.sp-ok b { color: var(--verde); } .sp-ruim b { color: var(--vermelho); }
+@media (max-width: 640px) { .sp-g2, .sp-resumo { grid-template-columns: 1fr; } }
+.sp-painel input, .sp-painel textarea, .sp-linha input { background: #262626; border: 1px solid var(--borda); color: var(--texto); border-radius: var(--raio-p); padding: 7px 9px; font: inherit; }

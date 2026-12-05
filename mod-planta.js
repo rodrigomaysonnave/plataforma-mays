@@ -1,0 +1,266 @@
+// ══════════════════════════════════════════════════════════════════════
+// SALA DE GUERRA · EMPREENDIMENTOS NA PLANTA (migração 94)
+//
+// Botoeira: espelho do prédio mostrando só as unidades com na_botoeira =
+// true, com valor de tabela. Toque numa unidade abre a proposta: fluxo
+// editável (entrada, mensais, balões, saldo nas chaves), VPL da proposta
+// contra a VPL da tabela, cliente já cadastrado ou novo. Salvar cria o
+// contato (se novo), o negócio na etapa Proposta e a proposta com o fluxo.
+//
+// Configurações: liga/desliga de cada unidade (venda tira, distrato
+// devolve). Todo movimento fica em empreendimento_unidade_mov.
+// ══════════════════════════════════════════════════════════════════════
+
+(() => {
+  'use strict';
+  const { db, esc, avisar } = Plataforma;
+  const ETAPA_PROPOSTA = '609d6bd3-ccee-4df5-b06a-60417c32b8b2';
+
+  const brl = v => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const brl0 = v => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { maximumFractionDigits: 0 });
+
+  let alvo, foco, emp, unidades = [], movs = [], aba = 'botoeira', filtro = '', voltar, P = null, contatos = null;
+
+  async function carregar() {
+    [[emp], unidades] = await Promise.all([
+      db(supabaseClient.from('empreendimento').select('id,nome').eq('id', foco.empreendimento_id), 'carregar empreendimento'),
+      db(supabaseClient.from('empreendimento_unidade').select('*').eq('empreendimento_id', foco.empreendimento_id), 'carregar unidades'),
+    ]);
+    unidades.forEach(u => { u.n = +u.numero; });
+  }
+
+  async function carregarMovs() {
+    const ids = unidades.map(u => u.id);
+    movs = await db(supabaseClient.from('empreendimento_unidade_mov').select('*')
+      .in('unidade_id', ids).order('quando', { ascending: false }).limit(40), 'carregar histórico');
+  }
+
+  const finais = () => [...new Set(unidades.map(u => u.final))].sort();
+  const areaFinal = f => { const a = unidades.filter(u => u.final === f && !u.rotulo).map(u => +u.area_privativa); return a.length ? Math.round(a[0]) + ' m²' : ''; };
+
+  function espelho(modo) {
+    const fs = finais(), andares = [...new Set(unidades.map(u => u.andar))].sort((a, b) => b - a);
+    let h = `<div class="sp-espelho" style="grid-template-columns:48px repeat(${fs.length},minmax(118px,1fr))"><div></div>` +
+      fs.map(f => `<div class="sp-colcab"><b>Final ${esc(f)}</b>${areaFinal(f)}</div>`).join('');
+    andares.forEach(a => {
+      h += `<div class="sp-andar">${a}º</div>`;
+      fs.forEach(f => {
+        const u = unidades.find(x => x.andar === a && x.final === f);
+        if (!u) { h += '<div class="sp-un sp-oculta"></div>'; return; }
+        const rot = u.rotulo ? `<span class="sp-tag">${esc(u.rotulo)}</span>` : '';
+        if (modo === 'botoeira') {
+          h += u.na_botoeira && (!filtro || filtro === f)
+            ? `<button class="sp-un sp-disp" data-un="${u.id}"><span class="sp-n">${esc(u.numero)}${rot}</span><span class="sp-v">${brl0(u.valor_tabela)}</span><span class="sp-a">${Math.round(u.area_privativa)} m²</span></button>`
+            : '<div class="sp-un sp-vazia"></div>';
+        } else {
+          h += `<button class="sp-un ${u.na_botoeira ? 'sp-disp' : 'sp-vend'}" data-cfg="${u.id}"><span class="sp-n">${esc(u.numero)}${rot}</span><span class="sp-v">${u.na_botoeira ? 'na botoeira' : 'vendida'}</span><span class="sp-a">${brl0(u.valor_tabela)}</span></button>`;
+        }
+      });
+    });
+    return h + '</div>';
+  }
+
+  function desenhar() {
+    const ds = unidades.filter(u => u.na_botoeira);
+    const vgv = ds.reduce((s, u) => s + +u.valor_tabela, 0);
+    const nomeU = id => (unidades.find(u => u.id === id) || {}).numero;
+    alvo.innerHTML = `
+      <div class="secao-topo">
+        <div class="secao-titulo"><div class="ponto"></div>
+          <div><h2>${esc(emp.nome)}</h2>
+          <div class="secao-meta">Sala de guerra · na planta · ${esc(foco.tabela_nome || 'tabela')}${foco.tabela_data ? ' de ' + new Date(foco.tabela_data + 'T12:00').toLocaleDateString('pt-BR') : ''}</div></div>
+        </div>
+        <div class="secao-acoes">
+          <button class="btn" id="spVoltar">← Sala de guerra</button>
+          <button class="btn${aba === 'botoeira' ? ' btn-primario' : ''}" data-aba="botoeira">Botoeira</button>
+          <button class="btn${aba === 'config' ? ' btn-primario' : ''}" data-aba="config">Configurações</button>
+        </div>
+      </div>
+      ${aba === 'botoeira' ? `
+        <div class="painel-numeros">
+          <div class="num"><span class="num-v">${ds.length}</span><span class="num-r">Disponíveis de ${unidades.length}</span></div>
+          <div class="num"><span class="num-v">${unidades.length - ds.length}</span><span class="num-r">Vendidas</span></div>
+          <div class="num"><span class="num-v">${brl0(vgv)}</span><span class="num-r">VGV em estoque</span></div>
+        </div>
+        <div class="sp-filtros">
+          <button class="sp-chip${!filtro ? ' on' : ''}" data-f="">Todas</button>
+          ${finais().map(f => `<button class="sp-chip${filtro === f ? ' on' : ''}" data-f="${esc(f)}">Final ${esc(f)} · ${areaFinal(f)}</button>`).join('')}
+        </div>
+        <div class="sp-rolar">${espelho('botoeira')}</div>
+        <p class="secao-meta">Só aparecem as unidades liberadas. Toque numa unidade para montar a proposta.</p>` : `
+        <div class="sp-aviso">Toque na unidade para tirar ou devolver à botoeira. Venda tira; distrato devolve. Cada mudança fica registrada.</div>
+        <div class="sp-linha">
+          <label class="secao-meta">Taxa da VPL (% ao mês)</label><input type="number" step="0.05" id="spTaxa" value="${foco.taxa_vpl_mes}" class="sp-mini">
+          <label class="secao-meta">Chaves no mês</label><input type="number" id="spChaves" value="${foco.chaves_mes}" class="sp-mini">
+          <button class="btn" id="spSalvarCfg">Salvar</button>
+        </div>
+        <div class="sp-rolar">${espelho('config')}</div>
+        <div class="ficha-secao"><h3>Movimentação</h3>
+          <ul class="cfg-itens">${movs.map(m => `<li class="cfg-item"><div class="cfg-item-nome"><strong>${esc(nomeU(m.unidade_id))}</strong> · ${m.na_botoeira ? 'na botoeira' : 'vendida'} · ${new Date(m.quando).toLocaleString('pt-BR')}
+            <br><span class="secao-meta">${esc(m.motivo || '')}</span></div></li>`).join('')}</ul></div>`}`;
+
+    alvo.querySelector('#spVoltar').onclick = voltar;
+    alvo.querySelectorAll('[data-aba]').forEach(b => b.onclick = async () => { aba = b.dataset.aba; if (aba === 'config') await carregarMovs(); desenhar(); });
+    alvo.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { filtro = b.dataset.f; desenhar(); });
+    alvo.querySelectorAll('[data-un]').forEach(b => b.onclick = () => abrirProposta(b.dataset.un));
+    alvo.querySelectorAll('[data-cfg]').forEach(b => b.onclick = () => alternar(b.dataset.cfg));
+    const sc = alvo.querySelector('#spSalvarCfg');
+    if (sc) sc.onclick = async () => {
+      const taxa = +alvo.querySelector('#spTaxa').value, chaves = +alvo.querySelector('#spChaves').value;
+      await db(supabaseClient.from('empreendimento_foco').update({ taxa_vpl_mes: taxa, chaves_mes: chaves }).eq('id', foco.id), 'salvar configuração');
+      foco.taxa_vpl_mes = taxa; foco.chaves_mes = chaves; avisar('Configuração salva.');
+    };
+  }
+
+  async function alternar(id) {
+    const u = unidades.find(x => x.id === id), novo = !u.na_botoeira;
+    const motivo = prompt(novo ? `Devolver ${u.numero} à botoeira. Motivo (ex.: distrato):` : `Tirar ${u.numero} da botoeira. Motivo (ex.: vendida para…):`, novo ? 'Distrato' : 'Vendida');
+    if (motivo === null) return;
+    await db(supabaseClient.from('empreendimento_unidade').update({ na_botoeira: novo }).eq('id', id), 'atualizar unidade');
+    await db(supabaseClient.from('empreendimento_unidade_mov').insert({ unidade_id: id, na_botoeira: novo, motivo, quem: Plataforma.perfil.id }), 'registrar movimento');
+    u.na_botoeira = novo;
+    await carregarMovs(); desenhar();
+  }
+
+  // ── Proposta / VPL ───────────────────────────────────────────────────
+  function fluxoTabela(u) {
+    const f = u.fluxo || { entrada: .1, mensais: .15, n_mensais: 42, anuais: .05, n_anuais: 3, saldo: .7 };
+    const v = +u.valor_tabela;
+    return [
+      { tipo: 'Entrada', qtd: 1, valor: v * f.entrada, mes1: 0, passo: 1 },
+      { tipo: 'Mensais', qtd: f.n_mensais, valor: v * f.mensais / f.n_mensais, mes1: 1, passo: 1 },
+      { tipo: 'Anuais (balão)', qtd: f.n_anuais, valor: v * f.anuais / f.n_anuais, mes1: 12, passo: 12 },
+      { tipo: 'Saldo nas chaves', qtd: 1, valor: v * f.saldo, mes1: foco.chaves_mes, passo: 1 },
+    ];
+  }
+  const total = fl => fl.reduce((s, l) => s + l.qtd * l.valor, 0);
+  const vpl = fl => { const i = foco.taxa_vpl_mes / 100; let s = 0; fl.forEach(l => { for (let k = 0; k < l.qtd; k++) s += l.valor / Math.pow(1 + i, l.mes1 + k * l.passo); }); return s; };
+
+  async function abrirProposta(id) {
+    if (!contatos) contatos = await db(supabaseClient.from('contato').select('id,nome,telefone,email').eq('ativo', true).order('nome'), 'carregar clientes');
+    const u = unidades.find(x => x.id === id);
+    P = { u, fluxo: fluxoTabela(u), modo: 'existente', contatoId: '', novo: { nome: '', telefone: '', email: '' }, obs: '' };
+    let fundo = document.querySelector('.sg-painel-fundo');
+    if (!fundo) {
+      fundo = document.createElement('div'); fundo.className = 'sg-painel-fundo';
+      fundo.innerHTML = '<div class="sg-painel sp-painel" id="spPainel"></div>';
+      fundo.addEventListener('click', e => { if (e.target === fundo) fechar(); });
+      document.body.appendChild(fundo);
+      requestAnimationFrame(() => fundo.querySelector('.sg-painel').classList.add('aberto'));
+    }
+    pintar();
+  }
+  function fechar() { document.querySelector('.sg-painel-fundo')?.remove(); P = null; }
+
+  function pintar() {
+    const el = document.getElementById('spPainel'); if (!el) return;
+    const u = P.u, vT = vpl(fluxoTabela(u)), vP = vpl(P.fluxo), tP = total(P.fluxo), dif = (vP / vT - 1) * 100;
+    const ok = dif >= -0.005;
+    el.innerHTML = `
+      <div class="sg-painel-topo">
+        <div><h2>Unidade ${esc(u.numero)} ${u.rotulo ? `<span class="sp-tag">${esc(u.rotulo)}</span>` : ''}</h2>
+          <div class="secao-meta">${esc(emp.nome)} · ${u.andar}º andar · final ${esc(u.final)} · ${Math.round(u.area_privativa)} m² · tabela ${brl(u.valor_tabela)}</div></div>
+        <button class="sg-painel-fechar" id="spFechar" type="button">×</button>
+      </div>
+
+      <div class="ficha-secao"><h3>Cliente</h3>
+        <div class="sp-linha">
+          <button class="sp-chip${P.modo === 'existente' ? ' on' : ''}" data-modo="existente">Já cadastrado</button>
+          <button class="sp-chip${P.modo === 'novo' ? ' on' : ''}" data-modo="novo">Novo cliente</button>
+        </div>
+        ${P.modo === 'existente' ? `
+          <input list="spContatos" id="spBuscaCli" placeholder="Buscar cliente pelo nome ou telefone…" value="${esc((contatos.find(c => c.id === P.contatoId) || {}).nome || '')}">
+          <datalist id="spContatos">${contatos.map(c => `<option value="${esc(c.nome)}">${esc(c.telefone || '')}</option>`).join('')}</datalist>` : `
+          <div class="sp-g2">
+            <input id="spNNome" placeholder="Nome completo" value="${esc(P.novo.nome)}">
+            <input id="spNTel" placeholder="WhatsApp" value="${esc(P.novo.telefone)}">
+            <input id="spNEmail" placeholder="E-mail" value="${esc(P.novo.email)}">
+          </div>`}
+      </div>
+
+      <div class="ficha-secao"><h3>Fluxo da proposta</h3>
+        <div class="sp-rolar"><table class="cad-tabela sp-fluxo"><thead><tr><th>Parcela</th><th>Qtd</th><th>Valor unitário</th><th>1º venc. (mês)</th><th>A cada (meses)</th><th>Subtotal</th><th></th></tr></thead><tbody>
+        ${P.fluxo.map((l, i) => `<tr>
+          <td><input data-i="${i}" data-k="tipo" value="${esc(l.tipo)}"></td>
+          <td><input data-i="${i}" data-k="qtd" type="number" value="${l.qtd}" class="sp-mini"></td>
+          <td><input data-i="${i}" data-k="valor" type="number" step="0.01" value="${l.valor.toFixed(2)}"></td>
+          <td><input data-i="${i}" data-k="mes1" type="number" value="${l.mes1}" class="sp-mini"></td>
+          <td><input data-i="${i}" data-k="passo" type="number" value="${l.passo}" class="sp-mini"></td>
+          <td class="sp-dir">${brl(l.qtd * l.valor)}</td>
+          <td><button class="btn btn-mini" data-del="${i}" type="button">✕</button></td></tr>`).join('')}
+        </tbody></table></div>
+        <div class="sp-linha">
+          <button class="btn btn-mini" id="spBalao">+ Balão</button>
+          <button class="btn btn-mini" id="spPermuta">+ Permuta</button>
+          <button class="btn btn-mini" id="spReset">Voltar ao fluxo de tabela</button>
+          <button class="btn btn-mini" id="spAjusta">Fechar no valor de tabela (ajusta o saldo)</button>
+        </div>
+        <div class="sp-resumo">
+          <div><span class="secao-meta">Total nominal</span><b>${brl(tP)}</b><span class="secao-meta">${tP >= u.valor_tabela ? '+' : ''}${brl(tP - u.valor_tabela)} vs tabela</span></div>
+          <div><span class="secao-meta">VPL tabela (${foco.taxa_vpl_mes}% a.m.)</span><b>${brl(vT)}</b></div>
+          <div class="${ok ? 'sp-ok' : 'sp-ruim'}"><span class="secao-meta">VPL proposta</span><b>${brl(vP)}</b><span class="secao-meta">${dif >= 0 ? '+' : ''}${dif.toFixed(2)}% · ${brl(vP - vT)}</span></div>
+        </div>
+        <p class="secao-meta">${ok ? 'Proposta igual ou melhor que a tabela em valor presente.' : 'Abaixo da tabela em valor presente: precisa de aprovação da construtora.'}</p>
+        <textarea id="spObs" rows="2" placeholder="Observações (vaga de garagem, condições, validade…)">${esc(P.obs)}</textarea>
+      </div>
+      <div class="sp-linha"><button class="btn btn-primario" id="spSalvar">Salvar proposta</button></div>`;
+
+    el.querySelector('#spFechar').onclick = fechar;
+    el.querySelectorAll('[data-modo]').forEach(b => b.onclick = () => { P.modo = b.dataset.modo; pintar(); });
+    const busca = el.querySelector('#spBuscaCli');
+    if (busca) busca.onchange = () => { const c = contatos.find(x => x.nome === busca.value.trim()); P.contatoId = c ? c.id : ''; };
+    ['Nome:nome', 'Tel:telefone', 'Email:email'].forEach(p => { const [a, k] = p.split(':'); const i = el.querySelector('#spN' + a); if (i) i.oninput = () => { P.novo[k] = i.value; }; });
+    el.querySelector('#spObs').oninput = e => { P.obs = e.target.value; };
+    el.querySelectorAll('[data-k]').forEach(i => i.onchange = () => {
+      const l = P.fluxo[i.dataset.i], k = i.dataset.k;
+      l[k] = k === 'tipo' ? i.value : (+i.value || (k === 'passo' ? 1 : 0)); pintar();
+    });
+    el.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { P.fluxo.splice(+b.dataset.del, 1); pintar(); });
+    const antesSaldo = () => Math.max(0, P.fluxo.findIndex(l => /saldo/i.test(l.tipo)));
+    el.querySelector('#spBalao').onclick = () => { P.fluxo.splice(antesSaldo(), 0, { tipo: 'Balão', qtd: 1, valor: 50000, mes1: 6, passo: 1 }); pintar(); };
+    el.querySelector('#spPermuta').onclick = () => { P.fluxo.splice(antesSaldo(), 0, { tipo: 'Permuta / dação', qtd: 1, valor: 0, mes1: 0, passo: 1 }); pintar(); };
+    el.querySelector('#spReset').onclick = () => { P.fluxo = fluxoTabela(u); pintar(); };
+    el.querySelector('#spAjusta').onclick = () => {
+      const i = P.fluxo.findIndex(l => /saldo/i.test(l.tipo)); if (i < 0) { avisar('Não há linha de saldo.'); return; }
+      const outros = total(P.fluxo) - P.fluxo[i].qtd * P.fluxo[i].valor;
+      P.fluxo[i].qtd = 1; P.fluxo[i].valor = Math.max(0, u.valor_tabela - outros); pintar();
+    };
+    el.querySelector('#spSalvar').onclick = salvarProposta;
+  }
+
+  async function salvarProposta() {
+    const u = P.u;
+    let contatoId = P.contatoId;
+    if (P.modo === 'novo') {
+      if (!P.novo.nome.trim()) { avisar('Informe o nome do cliente.'); return; }
+      const [c] = await db(supabaseClient.from('contato').insert({
+        nome: P.novo.nome.trim(), telefone: P.novo.telefone.trim() || null, email: P.novo.email.trim() || null,
+        corretor_id: Plataforma.perfil.id, created_by: Plataforma.perfil.id,
+      }).select('id,nome,telefone,email'), 'cadastrar o cliente');
+      contatoId = c.id; contatos.push(c);
+    }
+    if (!contatoId) { avisar('Escolha um cliente da lista ou cadastre um novo.'); return; }
+    const tP = total(P.fluxo), vT = vpl(fluxoTabela(u)), vP = vpl(P.fluxo);
+    const [neg] = await db(supabaseClient.from('negocio').insert({
+      contato_id: contatoId, empreendimento_id: emp.id, etapa_id: ETAPA_PROPOSTA, temperatura: 'quente',
+      valor: tP, corretor_id: Plataforma.perfil.id, created_by: Plataforma.perfil.id,
+      obs: `${emp.nome} · unidade ${u.numero}`,
+    }).select('id'), 'criar o negócio');
+    await db(supabaseClient.from('proposta').insert({
+      negocio_id: neg.id, contato_id: contatoId, empreendimento_id: emp.id, unidade_id: u.id,
+      valor: tP, fluxo: P.fluxo, taxa_vpl_mes: foco.taxa_vpl_mes, vpl_tabela: vT.toFixed(2), vpl_proposta: vP.toFixed(2),
+      condicoes: P.obs || null, situacao: 'rascunho', created_by: Plataforma.perfil.id,
+    }), 'salvar a proposta');
+    avisar(`Proposta da unidade ${u.numero} salva. Negócio criado no funil, etapa Proposta.`);
+    fechar();
+  }
+
+  window.SalaPlanta = {
+    async abrir(alvoEl, focoLinha, aoVoltar) {
+      alvo = alvoEl; foco = focoLinha; voltar = aoVoltar; aba = 'botoeira'; filtro = ''; contatos = null;
+      alvo.innerHTML = '<div class="vazio"><p>Carregando…</p></div>';
+      await carregar(); desenhar();
+    },
+    fechar,
+  };
+})();

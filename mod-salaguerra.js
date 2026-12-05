@@ -85,8 +85,23 @@
       disponiveisFiltrados().map(im => `<option value="${esc(nomeImovel(im))}">`).join('');
   }
 
+  // Empreendimentos na planta (migração 94): cartões no topo que abrem a
+  // botoeira do prédio (mod-planta.js) no lugar da grade.
+  let plantas = [];
+  async function carregarPlantas() {
+    const focosP = await db(supabaseClient.from('empreendimento_foco')
+      .select('*, empreendimento(nome)').eq('ativo', true), 'carregar empreendimentos na planta');
+    const ids = focosP.map(f => f.empreendimento_id);
+    const uns = ids.length ? await db(supabaseClient.from('empreendimento_unidade')
+      .select('empreendimento_id,na_botoeira,valor_tabela').in('empreendimento_id', ids), 'carregar unidades') : [];
+    plantas = focosP.map(f => {
+      const u = uns.filter(x => x.empreendimento_id === f.empreendimento_id), d = u.filter(x => x.na_botoeira);
+      return { ...f, total: u.length, disp: d.length, vgv: d.reduce((s, x) => s + +x.valor_tabela, 0) };
+    });
+  }
+
   async function desenhar() {
-    await Promise.all([carregarFocos(), carregarImoveisTodos(), carregarTipos()]);
+    await Promise.all([carregarFocos(), carregarImoveisTodos(), carregarTipos(), carregarPlantas()]);
     const abertosSoma = focos.reduce((s, f) => s + Number(f.negocios_abertos || 0), 0);
     const estagnados = focos.filter(estagnado);
 
@@ -113,6 +128,18 @@
         <div class="num${estagnados.length ? ' num-alerta' : ''}"><span class="num-v">${estagnados.length}</span><span class="num-r">Pedindo atenção</span></div>
       </div>
 
+      ${plantas.length ? `
+        <h3 class="sp-subtitulo">Na planta</h3>
+        <div class="sala-grade">${plantas.map(p => `
+          <article class="kan-cartao sala-cartao" data-planta="${p.id}">
+            <div class="kan-cliente">${esc(p.empreendimento?.nome || '')}</div>
+            <div class="kan-rodape">
+              <span class="kan-valor">${p.disp} de ${p.total} disponíveis</span>
+              <span class="cad-fin">${brl(p.vgv)} em estoque</span>
+            </div>
+          </article>`).join('')}</div>
+        <h3 class="sp-subtitulo">Imóveis em foco</h3>` : ''}
+
       ${focos.length === 0 ? `
         <div class="vazio"><div class="vazio-ico">◎</div>
           <h3>Nenhum imóvel em foco ainda</h3>
@@ -129,8 +156,10 @@
       if (e.key === 'Enter') { e.preventDefault(); adicionar(); }
     });
     document.getElementById('sgRelatorio').addEventListener('click', gerarRelatorio);
-    alvoEl.querySelectorAll('.sala-cartao').forEach(c =>
+    alvoEl.querySelectorAll('.sala-cartao[data-id]').forEach(c =>
       c.addEventListener('click', () => abrirPainel(c.dataset.id, c.dataset.imovel)));
+    alvoEl.querySelectorAll('[data-planta]').forEach(c => c.addEventListener('click', () =>
+      SalaPlanta.abrir(alvoEl, plantas.find(p => p.id === c.dataset.planta), () => desenhar())));
   }
 
   async function adicionar() {
@@ -436,6 +465,6 @@
 
   Plataforma.registrar('salaguerra', {
     titulo: 'Sala de guerra',
-    async montar(alvo) { alvoEl = alvo; fecharPainel(); await desenhar(); },
+    async montar(alvo) { alvoEl = alvo; fecharPainel(); window.SalaPlanta?.fechar(); await desenhar(); },
   });
 })();
