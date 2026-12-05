@@ -153,7 +153,6 @@
           <button class="btn" id="spSalvarCfg">Salvar</button>
         </div>
         <div class="sp-rolar">${espelho('config')}</div>
-        ${configVagas()}
         <div class="ficha-secao"><h3>Movimentação</h3>
           <ul class="cfg-itens">${movs.map(m => `<li class="cfg-item"><div class="cfg-item-nome"><strong>${esc(nomeU(m.unidade_id))}</strong> · ${m.na_botoeira ? 'na botoeira' : 'vendida'} · ${new Date(m.quando).toLocaleString('pt-BR')}
             <br><span class="secao-meta">${esc(m.motivo || '')}</span></div></li>`).join('')}</ul></div>`}`;
@@ -255,7 +254,7 @@
   }
   // O ajuste das vagas entra no valor 30/70 da unidade e recebe o desconto da tabela.
   const vagasEscolhidas = () => P ? P.vagasSel.map(id => itensVaga().find(x => x.id === id)).filter(Boolean) : [];
-  const somaVagas = () => vagasEscolhidas().reduce((s, x) => s + +(x.ajuste || 0), 0);
+  const somaVagas = () => 0; // vagas fora da proposta (05/12/2026): negociadas no atendimento
   const comVagas = fl => fl.filter(l => !l.vaga);
   const fluxoTabela = u => fluxoDe(u, '30/70');
   const valorLiquido = () => (+P.u.valor_tabela + somaVagas()) * (1 - tabelaAtual(P.u, P.tab, P.pers).desc / 100);
@@ -336,19 +335,6 @@
           </div>`}
       </div>
 
-      <div class="ficha-secao"><h3>Vagas de garagem</h3>
-        <p class="secao-meta">Escolha a vaga da unidade. Embutida não muda o preço; + acrescenta e − desconta no valor 30/70, e o desconto da tabela vale sobre o total.</p>
-        <div class="sp-linha">
-          <select id="spVagaSel"><option value="">Escolher vaga…</option>
-            ${pavimentos().map(pv => `<optgroup label="${esc(pv)}">${itensVaga().filter(v => v.pavimento === pv && v.disponivel && !P.vagasSel.includes(v.id)).map(v =>
-              `<option value="${v.id}">${esc(v.nome)}${v.categoria ? ' · ' + esc(v.categoria) : ''}${v.medida ? ' · ' + esc(v.medida) : ''} · ${ajusteTxt(v.ajuste)}</option>`).join('')}</optgroup>`).join('')}
-          </select>
-          <button class="btn btn-mini" id="spVagaAdd" type="button">Escolher</button>
-        </div>
-        ${P.vagasSel.length ? `<div class="sp-linha">${vagasEscolhidas().map(v =>
-          `<span class="sp-chip on">${esc(v.nome)} · ${ajusteTxt(v.ajuste)} <button class="sp-chip-x" data-vaga-del="${v.id}" type="button">×</button></span>`).join('')}</div>` : ''}
-      </div>
-
       <div class="ficha-secao"><h3>Fluxo da proposta</h3>
         <div class="sp-linha sp-tabelas">${TABELAS.map(t => `<button class="sp-chip${P.tab === t.id ? ' on' : ''}" data-tab="${esc(t.id)}">${esc(t.id)}${t.desc ? ` <small>−${String(t.desc).replace('.', ',')}%</small>` : ''}</button>`).join('')}</div>
         ${P.tab === 'Personalizado' ? `<div class="sp-linha">
@@ -357,7 +343,7 @@
           <label class="secao-meta">Anuais %</label><input type="number" class="sp-mini" data-pers="a" value="${P.pers.a}">
           <span class="secao-meta">Saldo nas chaves ${Math.max(0, 100 - P.pers.e - P.pers.m - P.pers.a)}% · desconto ${descPers(P.pers).toFixed(2).replace('.', ',')}% (cada 10% antes das chaves acima de 30% = 1%)</span>
         </div>` : ''}
-        <p class="secao-meta">Tabela ${esc(P.tab)}: ${brl(u.valor_tabela)}${somaVagas() ? ` ${somaVagas() > 0 ? '+' : '−'} vaga ${brl(Math.abs(somaVagas()))}` : ''} − ${tabelaAtual(u, P.tab, P.pers).desc.toString().replace('.', ',')}% = <b>${brl(valorLiquido())}</b></p>
+        <p class="secao-meta">Tabela ${esc(P.tab)}: ${brl(u.valor_tabela)} − ${tabelaAtual(u, P.tab, P.pers).desc.toString().replace('.', ',')}% = <b>${brl(valorLiquido())}</b></p>
         <div class="sp-rolar"><table class="cad-tabela sp-fluxo"><thead><tr><th>Parcela</th><th>Qtd</th><th>Valor unitário</th><th title="Mês do primeiro vencimento">1º mês</th><th title="Intervalo entre parcelas, em meses">A cada</th><th>Subtotal</th><th></th></tr></thead><tbody>
         ${P.fluxo.map((l, i) => `<tr>
           <td><input data-i="${i}" data-k="tipo" value="${esc(l.tipo)}"></td>
@@ -412,10 +398,6 @@
     el.querySelector('#spBalao').onclick = () => { P.fluxo.splice(antesSaldo(), 0, { tipo: 'Balão', qtd: 1, valor: 50000, mes1: 6, passo: 1 }); rebalancear(-1); pintar(); };
     el.querySelector('#spPermuta').onclick = () => { P.fluxo.splice(antesSaldo(), 0, { tipo: 'Permuta / dação', qtd: 1, valor: 0, mes1: 0, passo: 1 }); rebalancear(-1); pintar(); };
     el.querySelector('#spReset').onclick = () => { P.fluxo = comVagas(fluxoDe(u, P.tab, P.pers)); pintar(); };
-    el.querySelector('#spVagaAdd').onclick = () => { const id = el.querySelector('#spVagaSel').value; if (!id) return;
-      const v = itensVaga().find(x => x.id === id); if (v.ajuste == null) avisar(`${v.nome} ainda não tem preço no sistema: entra como embutida.`);
-      P.vagasSel.push(id); P.fluxo = fluxoDe(u, P.tab, P.pers); pintar(); };
-    el.querySelectorAll('[data-vaga-del]').forEach(b => b.onclick = () => { P.vagasSel = P.vagasSel.filter(x => x !== b.dataset.vagaDel); P.fluxo = fluxoDe(u, P.tab, P.pers); pintar(); });
     el.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { P.tab = b.dataset.tab; P.fluxo = comVagas(fluxoDe(u, P.tab, P.pers)); pintar(); });
     el.querySelectorAll('[data-pers]').forEach(i => i.onchange = () => { P.pers[i.dataset.pers] = Math.max(i.dataset.pers === 'e' ? 10 : 0, +i.value || 0); if (i.dataset.pers === 'e' && +i.value < 10) avisar('A entrada mínima é 10%.'); P.fluxo = comVagas(fluxoDe(u, P.tab, P.pers)); pintar(); });
     el.querySelector('#spSalvar').onclick = () => salvarProposta(true);
@@ -449,7 +431,7 @@
     if (exportar) {
       const cli = contatos.find(c => c.id === contatoId) || {};
       exportarPDF({ u, fluxo: P.fluxo, tab: P.tab, desc: tabelaAtual(u, P.tab, P.pers).desc, cli, obs: P.obs, data: new Date(),
-        vagasP: vagasEscolhidas().map(v => ({ codigo: v.nome, ajuste: +(v.ajuste || 0) })) });
+      });
     }
     fechar();
   }
@@ -515,7 +497,6 @@
         <div><span>Valor da proposta</span><b>${brl(tot)}</b></div>
       </div>
 
-      <p class="sub">${vagasP.length ? 'Vaga de garagem: ' + vagasP.map(v => `${esc(v.codigo)}${v.ajuste ? ` (${v.ajuste > 0 ? '+' : '−'} ${brl(Math.abs(v.ajuste))} sobre a tabela)` : ' (embutida no preço)'}`).join(', ') + '.' : 'Vaga de garagem dupla padrão inclusa; vaga a definir.'}</p>
 
       <h2>Forma de pagamento</h2>
       <table><thead><tr><th>Parcela</th><th class="c">Qtd</th><th class="r">Valor</th><th>Vencimento</th><th class="r">Subtotal</th></tr></thead>
