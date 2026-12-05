@@ -39,14 +39,15 @@
   function configVagas() {
     return `<div class="ficha-secao"><h3>Vagas de garagem</h3>
       <p class="secao-meta">Valor de upgrade é o acréscimo sobre a vaga dupla padrão que já vem com o apartamento. Vazio = ainda sem preço; 0 = sem acréscimo. As vagas só entram na proposta (VPL).</p>
-      ${pavimentos().map(pv => `<h4 class="sp-subtitulo">${esc(pv)}</h4>
-        <div class="sp-vagas-cfg">${vagas.filter(v => v.pavimento === pv).map(v => `
+      ${pavimentos().map(pv => { const vs = vagas.filter(v => v.pavimento === pv), d = vs.filter(v => v.disponivel).length;
+        return `<div class="sp-vagas-pav"><h4>${esc(pv)}</h4><span class="secao-meta">${d} disponíveis de ${vs.length}</span></div>
+        <div class="sp-vagas-cfg">${vs.map(v => `
           <div class="sp-vaga-cfg${v.disponivel ? '' : ' sp-vaga-off'}">
-            <div class="sp-vaga-cab"><b>${esc(v.codigo)}</b>${v.categoria ? `<span class="sp-tag">${esc(v.categoria)}</span>` : ''}</div>
-            <input type="text" placeholder="medida" value="${esc(v.medida || '')}" data-vaga="${v.id}" data-campo="medida">
-            <input type="number" step="1000" placeholder="upgrade R$" value="${v.valor_upgrade ?? ''}" data-vaga="${v.id}" data-campo="valor_upgrade">
-            <label class="secao-meta"><input type="checkbox" ${v.disponivel ? 'checked' : ''} data-vaga="${v.id}" data-campo="disponivel"> disponível</label>
-          </div>`).join('')}</div>`).join('')}
+            <div class="sp-vaga-cab"><b>${esc(v.codigo)}</b>${v.categoria ? `<span class="sp-tag">${esc(v.categoria)}</span>` : ''}
+              <button type="button" class="sp-vaga-status" data-vaga-tog="${v.id}" title="Tocar para alternar">${v.disponivel ? 'Disponível' : 'Vendida'}</button></div>
+            <label><span>Medida</span><input type="text" placeholder="—" value="${esc(v.medida || '')}" data-vaga="${v.id}" data-campo="medida"></label>
+            <label><span>Upgrade R$</span><input type="number" step="1000" placeholder="—" value="${v.valor_upgrade ?? ''}" data-vaga="${v.id}" data-campo="valor_upgrade"></label>
+          </div>`).join('')}</div>`; }).join('')}
     </div>`;
   }
 
@@ -159,7 +160,12 @@
       const v = vagas.find(x => x.id === i.dataset.vaga), c = i.dataset.campo;
       const val = c === 'disponivel' ? i.checked : c === 'valor_upgrade' ? (i.value === '' ? null : +i.value) : (i.value.trim() || null);
       await db(supabaseClient.from('empreendimento_vaga').update({ [c]: val }).eq('id', v.id), 'salvar vaga');
-      v[c] = val; i.closest('.sp-vaga-cfg').classList.toggle('sp-vaga-off', !v.disponivel);
+      v[c] = val;
+    });
+    alvo.querySelectorAll('[data-vaga-tog]').forEach(b => b.onclick = async () => {
+      const v = vagas.find(x => x.id === b.dataset.vagaTog);
+      await db(supabaseClient.from('empreendimento_vaga').update({ disponivel: !v.disponivel }).eq('id', v.id), 'salvar vaga');
+      v.disponivel = !v.disponivel; const y = window.scrollY; desenhar(); window.scrollTo(0, y);
     });
     const sc = alvo.querySelector('#spSalvarCfg');
     if (sc) sc.onclick = async () => {
