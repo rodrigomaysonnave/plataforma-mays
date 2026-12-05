@@ -427,6 +427,7 @@
           ${!cb.pago_em && !cb.cancelada ? `<button class="btn" data-receber="${cb.id}">${emitida ? 'Recebido por fora' : 'Recebido'}</button>` : ''}
           ${cb.pago_em ? `<button class="btn" data-desfazer="${cb.id}">Desfazer recebimento</button>` : ''}
           ${editavel ? `<button class="btn" data-ajustar="${cb.id}">Vencimento e valor</button>` : ''}
+          ${!cb.pago_em && !emitida ? `<button class="btn btn-remover" data-excluir-cob="${cb.id}">Excluir cobrança</button>` : ''}
           <div class="lo-receber-alvo"></div>
         </div>
         ${emitida && !cb.pago_em ? `<p class="campo-dica lo-dica">Emitida em ${dataBr(cb.emitida_em)}. Quando o inquilino pagar, o Asaas avisa e a baixa, o repasse e a taxa entram sozinhos. Para mudar valores, cancele no Asaas e emita de novo.</p>` : ''}
@@ -654,6 +655,17 @@
       await db(supabaseClient.from('locacao_repasse').update({ repassado_em: hoje() }).eq('id', b.dataset.repassar), 'marcar o repasse');
       avisar('Repasse marcado como feito hoje.');
       recarregar();
+    }));
+    alvo.querySelectorAll('[data-excluir-cob]').forEach(b => b.addEventListener('click', async () => {
+      const cb = D.cobrancas.find(x => x.id === b.dataset.excluirCob);
+      if (!cb || cb.pago_em || cb.asaas_id) return;
+      const nome = cb.tipo === 'rescisao' ? 'a cobrança da rescisão' : cb.tipo === 'avulsa' ? `a cobrança "${cb.obs || 'avulsa'}"` : `o aluguel de ${mesBr(cb.competencia)}`;
+      if (!confirm(`Excluir ${nome} do ${D.rotulo(D.contrato(cb.contrato_id))} (${brl(totalDe(cb))})?\n\nA cobrança some da lista e não dá para desfazer.`)) return;
+      b.disabled = true;
+      try {
+        await db(supabaseClient.from('locacao_cobranca').delete().eq('id', cb.id).is('pago_em', null).is('asaas_id', null), 'excluir a cobrança');
+        avisar('Cobrança excluída.');
+      } finally { recarregar(); }
     }));
     alvo.querySelectorAll('[data-pix-repasse]').forEach(b => b.addEventListener('click', async () => {
       const r = D.repasses.find(x => x.id === b.dataset.pixRepasse);
