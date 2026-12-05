@@ -51,7 +51,9 @@
         if (modo === 'botoeira') {
           h += u.na_botoeira && (!filtro || filtro === f)
             ? `<button class="sp-un sp-disp" data-un="${u.id}"><span class="sp-n">${esc(u.numero)}${rot}</span><span class="sp-v">${brl0(u.valor_tabela)}</span><span class="sp-a">${Math.round(u.area_privativa)} m²</span></button>`
-            : '<div class="sp-un sp-vazia"></div>';
+            : !u.na_botoeira
+              ? `<div class="sp-un sp-inerte" aria-disabled="true"><span class="sp-n">${esc(u.numero)}${rot}</span><span class="sp-v">vendida</span><span class="sp-a">${Math.round(u.area_privativa)} m²</span></div>`
+              : '<div class="sp-un sp-vazia"></div>';
         } else {
           h += `<button class="sp-un ${u.na_botoeira ? 'sp-disp' : 'sp-vend'}" data-cfg="${u.id}"><span class="sp-n">${esc(u.numero)}${rot}</span><span class="sp-v">${u.na_botoeira ? 'na botoeira' : 'vendida'}</span><span class="sp-a">${brl0(u.valor_tabela)}</span></button>`;
         }
