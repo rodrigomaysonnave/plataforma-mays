@@ -244,7 +244,7 @@
   async function abrirProposta(id) {
     if (!contatos) contatos = await db(supabaseClient.from('contato').select('id,nome,telefone,email').eq('ativo', true).order('nome'), 'carregar clientes');
     const u = unidades.find(x => x.id === id);
-    P = { u, vagasSel: [], tab: '30/70', pers: { e: 10, m: 15, a: 5 }, fluxo: fluxoTabela(u), modo: 'existente', contatoId: '', novo: { nome: '', telefone: '', email: '' }, obs: '' };
+    P = { u, manter: true, vagasSel: [], tab: '30/70', pers: { e: 10, m: 15, a: 5 }, fluxo: fluxoTabela(u), modo: 'existente', contatoId: '', novo: { nome: '', telefone: '', email: '' }, obs: '' };
     let fundo = document.querySelector('.sg-painel-fundo');
     if (!fundo) {
       fundo = document.createElement('div'); fundo.className = 'sg-painel-fundo';
@@ -256,6 +256,19 @@
     pintar();
   }
   function fechar() { document.querySelector('.sg-painel-fundo')?.remove(); P = null; }
+
+  // Quando "manter o valor da tabela" está ligado, a diferença entre o total
+  // e o valor da tabela escolhida vai para a linha de mensais (repartida
+  // igual entre as parcelas). Não mexe se a linha editada for a própria mensal.
+  function rebalancear(editada) {
+    if (!P.manter) return;
+    const m = P.fluxo.findIndex(l => /^mensa/i.test(l.tipo));
+    if (m < 0 || m === editada) return;
+    const l = P.fluxo[m], novo = l.qtd * l.valor + (valorLiquido() - total(P.fluxo));
+    if (novo < 0) { avisar('As outras parcelas já passam do valor da tabela: as mensais ficariam negativas. Ajuste manualmente.'); return; }
+    l.valor = novo / l.qtd;
+  }
+  const mesTxt = m => { const d = new Date(); d.setMonth(d.getMonth() + (+m || 0)); return +m === 0 ? 'assinatura' : d.toLocaleDateString('pt-BR', { month: '2-digit', year: 'numeric' }); };
 
   function pintar() {
     const el = document.getElementById('spPainel'); if (!el) return;
@@ -305,16 +318,17 @@
           <span class="secao-meta">Saldo nas chaves ${Math.max(0, 100 - P.pers.e - P.pers.m - P.pers.a)}% · desconto ${descPers(P.pers).toFixed(2).replace('.', ',')}% (cada 10% antes das chaves acima de 30% = 1%)</span>
         </div>` : ''}
         <p class="secao-meta">Tabela ${esc(P.tab)}: ${brl(u.valor_tabela)} − ${tabelaAtual(u, P.tab, P.pers).desc.toString().replace('.', ',')}% = <b>${brl(valorLiquido())}</b></p>
-        <div class="sp-rolar"><table class="cad-tabela sp-fluxo"><thead><tr><th>Parcela</th><th>Qtd</th><th>Valor unitário</th><th title="Mês do primeiro vencimento">1º mês</th><th title="Intervalo entre parcelas, em meses">A cada</th><th>Subtotal</th><th></th></tr></thead><tbody>
+        <div class="sp-rolar"><table class="cad-tabela sp-fluxo"><thead><tr><th>Parcela</th><th>Qtd</th><th>Valor unitário</th><th title="Mês do primeiro vencimento">1º mês</th><th title="Intervalo entre parcelas, em meses">A cada</th><th>Subtotal</th><th>Ações</th></tr></thead><tbody>
         ${P.fluxo.map((l, i) => `<tr>
           <td><input data-i="${i}" data-k="tipo" value="${esc(l.tipo)}"></td>
           <td><input data-i="${i}" data-k="qtd" type="number" value="${l.qtd}" class="sp-mini"></td>
           <td><input data-i="${i}" data-k="valor" type="number" step="0.01" value="${l.valor.toFixed(2)}"></td>
-          <td><input data-i="${i}" data-k="mes1" type="number" value="${l.mes1}" class="sp-mini"></td>
+          <td><input data-i="${i}" data-k="mes1" type="number" value="${l.mes1}" class="sp-mini"><small class="sp-data">${mesTxt(l.mes1)}</small></td>
           <td><input data-i="${i}" data-k="passo" type="number" value="${l.passo}" class="sp-mini"></td>
           <td class="sp-dir">${brl(l.qtd * l.valor)}</td>
-          <td><button class="btn btn-mini" data-del="${i}" type="button">✕</button></td></tr>`).join('')}
+          <td class="sp-acoes">${l.qtd === 1 && !l.vaga ? `<button class="btn btn-mini" data-dividir="${i}" type="button" title="Dividir em duas parcelas">÷2</button>` : ''}<button class="btn btn-mini" data-del="${i}" type="button" title="Remover">✕</button></td></tr>`).join('')}
         </tbody></table></div>
+        <label class="sp-manter"><input type="checkbox" id="spManter" ${P.manter ? 'checked' : ''}> Manter o valor da tabela: o que mudar em entrada, balões ou saldo é compensado nas mensais</label>
         <div class="sp-linha">
           <button class="btn btn-mini" id="spBalao">+ Balão</button>
           <button class="btn btn-mini" id="spPermuta">+ Permuta</button>
@@ -338,13 +352,22 @@
     ['Nome:nome', 'Tel:telefone', 'Email:email'].forEach(p => { const [a, k] = p.split(':'); const i = el.querySelector('#spN' + a); if (i) i.oninput = () => { P.novo[k] = i.value; }; });
     el.querySelector('#spObs').oninput = e => { P.obs = e.target.value; };
     el.querySelectorAll('[data-k]').forEach(i => i.onchange = () => {
-      const l = P.fluxo[i.dataset.i], k = i.dataset.k;
-      l[k] = k === 'tipo' ? i.value : (+i.value || (k === 'passo' ? 1 : 0)); pintar();
+      const idx = +i.dataset.i, l = P.fluxo[idx], k = i.dataset.k;
+      if (k === 'qtd') { const sub = l.qtd * l.valor, q = Math.max(1, Math.round(+i.value) || 1); l.qtd = q; l.valor = sub / q; } // mesmo subtotal, só reparte
+      else l[k] = k === 'tipo' ? i.value : (+i.value || (k === 'passo' ? 1 : 0));
+      if (k === 'valor') rebalancear(idx);
+      pintar();
     });
-    el.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { const l = P.fluxo.splice(+b.dataset.del, 1)[0]; if (l?.vaga) P.vagasSel = P.vagasSel.filter(x => x !== l.vaga); pintar(); });
+    el.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { const l = P.fluxo.splice(+b.dataset.del, 1)[0]; if (l?.vaga) P.vagasSel = P.vagasSel.filter(x => x !== l.vaga); else rebalancear(-1); pintar(); });
+    el.querySelectorAll('[data-dividir]').forEach(b => b.onclick = () => {
+      const idx = +b.dataset.dividir, l = P.fluxo[idx], base = l.tipo.replace(/ \d+\/\d+$/, '');
+      P.fluxo.splice(idx, 1, { ...l, tipo: `${base} 1/2`, valor: l.valor / 2 }, { ...l, tipo: `${base} 2/2`, valor: l.valor / 2, mes1: l.mes1 + 1 });
+      pintar();
+    });
+    el.querySelector('#spManter').onchange = e => { P.manter = e.target.checked; if (P.manter) rebalancear(-1); pintar(); };
     const antesSaldo = () => Math.max(0, P.fluxo.findIndex(l => /saldo/i.test(l.tipo)));
-    el.querySelector('#spBalao').onclick = () => { P.fluxo.splice(antesSaldo(), 0, { tipo: 'Balão', qtd: 1, valor: 50000, mes1: 6, passo: 1 }); pintar(); };
-    el.querySelector('#spPermuta').onclick = () => { P.fluxo.splice(antesSaldo(), 0, { tipo: 'Permuta / dação', qtd: 1, valor: 0, mes1: 0, passo: 1 }); pintar(); };
+    el.querySelector('#spBalao').onclick = () => { P.fluxo.splice(antesSaldo(), 0, { tipo: 'Balão', qtd: 1, valor: 50000, mes1: 6, passo: 1 }); rebalancear(-1); pintar(); };
+    el.querySelector('#spPermuta').onclick = () => { P.fluxo.splice(antesSaldo(), 0, { tipo: 'Permuta / dação', qtd: 1, valor: 0, mes1: 0, passo: 1 }); rebalancear(-1); pintar(); };
     el.querySelector('#spReset').onclick = () => { P.fluxo = comVagas(fluxoDe(u, P.tab, P.pers)); pintar(); };
     el.querySelector('#spVagaAdd').onclick = () => { const id = el.querySelector('#spVagaSel').value; if (!id) return;
       const v = vagas.find(x => x.id === id); if (v.valor_upgrade == null) avisar(`${v.codigo} ainda não tem preço: o valor entra zerado, preencha na linha do fluxo.`);
