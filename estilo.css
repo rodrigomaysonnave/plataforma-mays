@@ -2295,3 +2295,35 @@ span.rd-chip { cursor: default; }
 .sp-ok b { color: var(--verde); } .sp-ruim b { color: var(--vermelho); }
 @media (max-width: 640px) { .sp-g2, .sp-resumo { grid-template-columns: 1fr; } }
 .sp-painel input, .sp-painel textarea, .sp-linha input { background: var(--bg); border: 1px solid var(--borda); color: var(--texto); border-radius: var(--raio-p); padding: 7px 9px; font: inherit; }
+
+/* Painel da proposta: respiro entre blocos e colunas do fluxo alinhadas */
+.sp-painel .ficha-secao { padding: 16px 18px 18px; margin-bottom: 16px; }
+.sp-painel .ficha-secao > h3 { margin: 0 0 14px; }
+.sp-painel .sp-linha { margin: 0 0 12px; gap: 8px 10px; }
+.sp-painel .sp-tabelas { margin-bottom: 14px; }
+.sp-painel .ficha-secao > p.secao-meta { margin: 0 0 14px; }
+.sp-painel .sp-g2 { gap: 10px; }
+.sp-fluxo { table-layout: fixed; width: 100%; min-width: 640px; border-collapse: separate; border-spacing: 0; }
+.sp-fluxo th { padding: 10px 6px; font-size: 11px; white-space: nowrap; }
+.sp-fluxo td { padding: 8px 6px; vertical-align: middle; }
+.sp-fluxo th:nth-child(1) { width: 26%; }
+.sp-fluxo th:nth-child(2) { width: 10%; }
+.sp-fluxo th:nth-child(3) { width: 19%; }
+.sp-fluxo th:nth-child(4), .sp-fluxo th:nth-child(5) { width: 12%; }
+.sp-fluxo th:nth-child(6) { width: 16%; text-align: right; }
+.sp-fluxo th:nth-child(7) { width: 44px; }
+.sp-fluxo input, .sp-fluxo .sp-mini { width: 100% !important; min-width: 0; height: 36px; box-sizing: border-box; }
+.sp-fluxo td.sp-dir { font-weight: 600; font-variant-numeric: tabular-nums; }
+.sp-painel .sp-resumo { gap: 12px; margin: 16px 0 10px; }
+.sp-painel .sp-resumo > div { padding: 12px 14px; gap: 4px; }
+.sp-painel textarea { margin-top: 10px; }
+.sp-painel #spSalvar { margin-top: 4px; }
+.sp-fluxo th:nth-child(1) { width: 23%; }
+.sp-fluxo th:nth-child(2) { width: 9%; }
+.sp-fluxo th:nth-child(3) { width: 18%; }
+.sp-fluxo th:nth-child(4), .sp-fluxo th:nth-child(5) { width: 10%; }
+.sp-fluxo th:nth-child(6) { width: 24%; }
+.sp-fluxo td.sp-dir { white-space: nowrap; overflow: visible; }
+.sp-fluxo th:nth-child(2) { width: 11%; }
+.sp-fluxo th:nth-child(6) { width: 22%; }
+.sp-fluxo input[type="number"] { padding-right: 4px; }

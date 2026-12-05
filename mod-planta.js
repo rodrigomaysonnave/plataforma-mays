@@ -220,7 +220,7 @@
           <span class="secao-meta">Saldo nas chaves ${Math.max(0, 100 - P.pers.e - P.pers.m - P.pers.a)}% · desconto ${descPers(P.pers).toFixed(2).replace('.', ',')}% (cada 10% antes das chaves acima de 30% = 1%)</span>
         </div>` : ''}
         <p class="secao-meta">Tabela ${esc(P.tab)}: ${brl(u.valor_tabela)} − ${tabelaAtual(u, P.tab, P.pers).desc.toString().replace('.', ',')}% = <b>${brl(valorLiquido())}</b></p>
-        <div class="sp-rolar"><table class="cad-tabela sp-fluxo"><thead><tr><th>Parcela</th><th>Qtd</th><th>Valor unitário</th><th>1º venc. (mês)</th><th>A cada (meses)</th><th>Subtotal</th><th></th></tr></thead><tbody>
+        <div class="sp-rolar"><table class="cad-tabela sp-fluxo"><thead><tr><th>Parcela</th><th>Qtd</th><th>Valor unitário</th><th title="Mês do primeiro vencimento">1º mês</th><th title="Intervalo entre parcelas, em meses">A cada</th><th>Subtotal</th><th></th></tr></thead><tbody>
         ${P.fluxo.map((l, i) => `<tr>
           <td><input data-i="${i}" data-k="tipo" value="${esc(l.tipo)}"></td>
           <td><input data-i="${i}" data-k="qtd" type="number" value="${l.qtd}" class="sp-mini"></td>
