@@ -35,6 +35,24 @@
       .in('unidade_id', ids).order('quando', { ascending: false }).limit(40), 'carregar histórico');
   }
 
+  let propostas = [];
+  async function carregarPropostas() {
+    propostas = await db(supabaseClient.from('proposta')
+      .select('id,valor,fluxo,condicoes,situacao,created_at,unidade_id,vpl_tabela,vpl_proposta,contato(nome,telefone,email),perfil:created_by(nome,creci)')
+      .eq('empreendimento_id', foco.empreendimento_id).order('created_at', { ascending: false }), 'carregar propostas');
+  }
+  function listaPropostas() {
+    if (!propostas.length) return '<div class="vazio"><p>Nenhuma proposta salva ainda. Toque numa unidade na Botoeira para montar a primeira.</p></div>';
+    const nU = id => (unidades.find(u => u.id === id) || {}).numero || '—';
+    return `<table class="cad-tabela"><thead><tr><th>Data</th><th>Unidade</th><th>Cliente</th><th>Condição</th><th>Valor</th><th>VPL vs 30/70</th><th>Corretor</th><th></th></tr></thead><tbody>
+      ${propostas.map(p => { const d = p.vpl_tabela ? (p.vpl_proposta / p.vpl_tabela - 1) * 100 : 0; return `<tr>
+        <td>${new Date(p.created_at).toLocaleDateString('pt-BR')}</td><td><b>${esc(nU(p.unidade_id))}</b></td>
+        <td>${esc(p.contato?.nome || '—')}</td><td>${esc((/Fluxo (.+?) \(/.exec(p.condicoes || '') || [])[1] || '—')}</td>
+        <td>${brl(p.valor)}</td><td style="color:var(${d >= -0.005 ? '--verde' : '--vermelho'})">${d >= 0 ? '+' : ''}${d.toFixed(2)}%</td>
+        <td>${esc(p.perfil?.nome || '—')}</td><td><button class="btn btn-mini" data-pdf="${p.id}">PDF</button></td></tr>`; }).join('')}
+    </tbody></table>`;
+  }
+
   const finais = () => [...new Set(unidades.map(u => u.final))].sort();
   const areaFinal = f => { const a = unidades.filter(u => u.final === f && !u.rotulo).map(u => +u.area_privativa); return a.length ? Math.round(a[0]) + ' m²' : ''; };
 
@@ -76,10 +94,11 @@
         <div class="secao-acoes">
           <button class="btn" id="spVoltar">← Sala de guerra</button>
           <button class="btn${aba === 'botoeira' ? ' btn-primario' : ''}" data-aba="botoeira">Botoeira</button>
+          <button class="btn${aba === 'propostas' ? ' btn-primario' : ''}" data-aba="propostas">Propostas</button>
           <button class="btn${aba === 'config' ? ' btn-primario' : ''}" data-aba="config">Configurações</button>
         </div>
       </div>
-      ${aba === 'botoeira' ? `
+      ${aba === 'propostas' ? listaPropostas() : aba === 'botoeira' ? `
         <div class="painel-numeros">
           <div class="num"><span class="num-v">${ds.length}</span><span class="num-r">Disponíveis de ${unidades.length}</span></div>
           <div class="num"><span class="num-v">${unidades.length - ds.length}</span><span class="num-r">Vendidas</span></div>
@@ -105,7 +124,12 @@
             <br><span class="secao-meta">${esc(m.motivo || '')}</span></div></li>`).join('')}</ul></div>`}`;
 
     alvo.querySelector('#spVoltar').onclick = voltar;
-    alvo.querySelectorAll('[data-aba]').forEach(b => b.onclick = async () => { aba = b.dataset.aba; if (aba === 'config') await carregarMovs(); desenhar(); });
+    alvo.querySelectorAll('[data-aba]').forEach(b => b.onclick = async () => { aba = b.dataset.aba; if (aba === 'config') await carregarMovs(); if (aba === 'propostas') await carregarPropostas(); desenhar(); });
+    alvo.querySelectorAll('[data-pdf]').forEach(b => b.onclick = () => {
+      const p = propostas.find(x => x.id === b.dataset.pdf), u = unidades.find(x => x.id === p.unidade_id);
+      const m = /Fluxo (.+?) \(desconto ([\d.]+)%\)\n?([\s\S]*)/.exec(p.condicoes || '') || [];
+      exportarPDF({ u, fluxo: p.fluxo || [], tab: m[1] || '—', desc: +(m[2] || 0), cli: p.contato || {}, obs: m[3] || '', data: p.created_at, corretor: p.perfil });
+    });
     alvo.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { filtro = b.dataset.f; desenhar(); });
     alvo.querySelectorAll('[data-un]').forEach(b => b.onclick = () => abrirProposta(b.dataset.un));
     alvo.querySelectorAll('[data-cfg]').forEach(b => b.onclick = () => alternar(b.dataset.cfg));
@@ -244,7 +268,7 @@
         <p class="secao-meta">${ok ? 'Proposta igual ou melhor que a tabela em valor presente.' : 'Abaixo da tabela em valor presente: precisa de aprovação da construtora.'}</p>
         <textarea id="spObs" rows="2" placeholder="Observações (vaga de garagem, condições, validade…)">${esc(P.obs)}</textarea>
       </div>
-      <div class="sp-linha"><button class="btn btn-primario" id="spSalvar">Salvar proposta</button></div>`;
+      <div class="sp-linha"><button class="btn btn-primario" id="spSalvar">Salvar e exportar PDF</button><button class="btn" id="spSoSalvar">Só salvar</button></div>`;
 
     el.querySelector('#spFechar').onclick = fechar;
     el.querySelectorAll('[data-modo]').forEach(b => b.onclick = () => { P.modo = b.dataset.modo; pintar(); });
@@ -268,10 +292,11 @@
       const outros = total(P.fluxo) - P.fluxo[i].qtd * P.fluxo[i].valor;
       P.fluxo[i].qtd = 1; P.fluxo[i].valor = Math.max(0, valorLiquido() - outros); pintar();
     };
-    el.querySelector('#spSalvar').onclick = salvarProposta;
+    el.querySelector('#spSalvar').onclick = () => salvarProposta(true);
+    el.querySelector('#spSoSalvar').onclick = () => salvarProposta(false);
   }
 
-  async function salvarProposta() {
+  async function salvarProposta(exportar) {
     const u = P.u;
     let contatoId = P.contatoId;
     if (P.modo === 'novo') {
@@ -295,7 +320,86 @@
       condicoes: `Fluxo ${P.tab} (desconto ${tabelaAtual(u, P.tab, P.pers).desc}%)` + (P.obs ? `\n${P.obs}` : ''), situacao: 'rascunho', created_by: Plataforma.perfil.id,
     }), 'salvar a proposta');
     avisar(`Proposta da unidade ${u.numero} salva. Negócio criado no funil, etapa Proposta.`);
+    if (exportar) {
+      const cli = contatos.find(c => c.id === contatoId) || {};
+      exportarPDF({ u, fluxo: P.fluxo, tab: P.tab, desc: tabelaAtual(u, P.tab, P.pers).desc, cli, obs: P.obs, data: new Date() });
+    }
     fechar();
+  }
+
+  // ── PDF da proposta ─────────────────────────────────────────────────
+  // Abre a proposta formatada numa janela e chama a impressão: no Mac é
+  // "Salvar como PDF". Vai para o cliente, então não mostra VPL.
+  function exportarPDF({ u, fluxo, tab, desc, cli, obs, data, corretor }) {
+    const d0 = new Date(data);
+    const venc = m => { const d = new Date(d0); d.setMonth(d.getMonth() + m); return d.toLocaleDateString('pt-BR', { month: '2-digit', year: 'numeric' }); };
+    const tot = total(fluxo), liq = +u.valor_tabela * (1 - desc / 100);
+    const linhas = fluxo.map(l => {
+      const ult = l.mes1 + (l.qtd - 1) * l.passo;
+      const quando = l.qtd > 1 ? `${venc(l.mes1)} a ${venc(ult)}${l.passo > 1 ? ` (a cada ${l.passo} meses)` : ''}` : (l.mes1 === 0 ? 'Na assinatura' : venc(l.mes1));
+      return `<tr><td>${esc(l.tipo)}</td><td class="c">${l.qtd}×</td><td class="r">${brl(l.valor)}</td><td>${quando}</td><td class="r"><b>${brl(l.qtd * l.valor)}</b></td></tr>`;
+    }).join('');
+    const quem = corretor || Plataforma.perfil;
+    const w = window.open('', '_blank');
+    w.document.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8">
+      <title>Proposta ${esc(emp.nome)} ${esc(u.numero)} - ${esc(cli.nome || '')}</title>
+      <style>
+        @page{size:A4;margin:16mm}
+        *{box-sizing:border-box}
+        body{font-family:Georgia,'Times New Roman',serif;color:#1f1b14;margin:0;font-size:11pt}
+        .topo{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #8f6c12;padding-bottom:10px;margin-bottom:18px}
+        .topo img{height:64px}
+        .topo .t{text-align:right;font-family:system-ui,sans-serif;font-size:9pt;color:#5f574a}
+        h1{font-size:20pt;margin:0 0 2px;font-weight:normal}
+        h2{font-family:system-ui,sans-serif;font-size:9pt;letter-spacing:.12em;text-transform:uppercase;color:#8f6c12;margin:22px 0 8px}
+        .sub{color:#5f574a;font-family:system-ui,sans-serif;font-size:10pt}
+        .grade{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;font-family:system-ui,sans-serif}
+        .grade div{background:#f4efe4;border-radius:6px;padding:8px 10px}
+        .grade span{display:block;font-size:8pt;color:#5f574a;text-transform:uppercase;letter-spacing:.06em}
+        .grade b{font-size:11pt}
+        table{width:100%;border-collapse:collapse;font-family:system-ui,sans-serif;font-size:10pt}
+        th{text-align:left;font-size:8pt;text-transform:uppercase;letter-spacing:.06em;color:#5f574a;border-bottom:1px solid #cfc6b4;padding:6px}
+        td{padding:7px 6px;border-bottom:1px solid #eee6d6}
+        .r{text-align:right;white-space:nowrap}.c{text-align:center}
+        tfoot td{border-top:2px solid #8f6c12;border-bottom:0;font-size:11pt}
+        .obs{font-family:system-ui,sans-serif;font-size:10pt;white-space:pre-wrap;background:#f4efe4;border-radius:6px;padding:10px}
+        .rodape{margin-top:28px;font-family:system-ui,sans-serif;font-size:8.5pt;color:#5f574a;border-top:1px solid #cfc6b4;padding-top:10px}
+        .ass{display:grid;grid-template-columns:1fr 1fr;gap:40px;margin-top:46px;font-family:system-ui,sans-serif;font-size:9pt;text-align:center}
+        .ass div{border-top:1px solid #1f1b14;padding-top:6px}
+      </style></head><body>
+      <div class="topo"><img src="${location.origin}/logo-maysonnave-preto.png" alt="Maysonnave Imóveis">
+        <div class="t">Proposta de compra<br>${d0.toLocaleDateString('pt-BR')}</div></div>
+      <h1>${esc(emp.nome)} · Unidade ${esc(u.numero)}</h1>
+      <div class="sub">${u.andar}º andar · final ${esc(u.final)} · ${Math.round(u.area_privativa)} m² privativos${u.rotulo ? ' · ' + esc(u.rotulo) : ''}</div>
+
+      <h2>Proponente</h2>
+      <div class="grade" style="grid-template-columns:2fr 1fr 1.4fr">
+        <div><span>Nome</span><b>${esc(cli.nome || '')}</b></div>
+        <div><span>Telefone</span><b>${esc(cli.telefone || '—')}</b></div>
+        <div><span>E-mail</span><b>${esc(cli.email || '—')}</b></div>
+      </div>
+
+      <h2>Condição</h2>
+      <div class="grade">
+        <div><span>Tabela</span><b>${esc(tab)}</b></div>
+        <div><span>Valor de tabela</span><b>${brl(u.valor_tabela)}</b></div>
+        <div><span>Desconto</span><b>${String(+desc.toFixed(2)).replace('.', ',')}%</b></div>
+        <div><span>Valor da proposta</span><b>${brl(tot)}</b></div>
+      </div>
+
+      <h2>Forma de pagamento</h2>
+      <table><thead><tr><th>Parcela</th><th class="c">Qtd</th><th class="r">Valor</th><th>Vencimento</th><th class="r">Subtotal</th></tr></thead>
+        <tbody>${linhas}</tbody>
+        <tfoot><tr><td colspan="4"><b>Total</b></td><td class="r"><b>${brl(tot)}</b></td></tr></tfoot></table>
+      ${Math.abs(tot - liq) > 1 ? `<p class="sub">Valor da tabela ${esc(tab)} com desconto: ${brl(liq)}.</p>` : ''}
+
+      ${obs ? `<h2>Observações</h2><div class="obs">${esc(obs)}</div>` : ''}
+
+      <div class="ass"><div>${esc(cli.nome || 'Proponente')}</div><div>${esc(quem.nome || '')}${quem.creci ? ' · CRECI ' + esc(quem.creci) : ''}</div></div>
+      <div class="rodape">Proposta sujeita à aprovação da construtora e à disponibilidade da unidade na data do aceite. Vencimentos estimados a partir da data desta proposta; o saldo nas chaves vence na entrega do empreendimento. Maysonnave Imóveis · CRECI/RS 61580.</div>
+      <script>window.onload=()=>setTimeout(()=>window.print(),400)<\/script>
+      </body></html>`);
+    w.document.close();
   }
 
   window.SalaPlanta = {
