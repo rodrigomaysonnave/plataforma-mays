@@ -261,6 +261,15 @@
   // e o valor da tabela escolhida vai para a linha de mensais (repartida
   // igual entre as parcelas). Não mexe se a linha editada for a própria mensal.
   function rebalancear(editada) {
+    // Permuta antecipa o saldo: o valor dela sai do saldo nas chaves, sem
+    // gerar desconto (decisão de 05/12/2026). Se o saldo não comportar, o
+    // resto sai das mensais.
+    const ed = P.fluxo[editada];
+    const sd = P.fluxo.findIndex(l => /^saldo/i.test(l.tipo));
+    if (ed && /permuta/i.test(ed.tipo) && sd >= 0) {
+      const sl = P.fluxo[sd], novoS = sl.qtd * sl.valor + (valorLiquido() - total(P.fluxo));
+      sl.valor = Math.max(0, novoS) / sl.qtd;
+    }
     const m = P.fluxo.findIndex(l => /^mensa/i.test(l.tipo));
     if (m < 0 || m === editada) return;
     const l = P.fluxo[m];
