@@ -2347,3 +2347,4 @@ span.rd-chip { cursor: default; }
 .sp-vaga-off { border-top-color: var(--vermelho); background: rgba(224,82,82,.06); }
 .sp-vaga-off .sp-vaga-cab b { text-decoration: line-through; color: var(--texto-fraco); }
 .sp-vaga-off .sp-vaga-status { background: rgba(224,82,82,.16); color: var(--vermelho); }
+.sp-acoes { white-space: nowrap; } .sp-acoes .btn + .btn { margin-left: 6px; }

@@ -60,7 +60,7 @@
   let propostas = [];
   async function carregarPropostas() {
     propostas = await db(supabaseClient.from('proposta')
-      .select('id,valor,fluxo,condicoes,situacao,created_at,unidade_id,vpl_tabela,vpl_proposta,contato(nome,telefone,email),perfil:created_by(nome,creci)')
+      .select('id,negocio_id,valor,fluxo,condicoes,situacao,created_at,unidade_id,vpl_tabela,vpl_proposta,contato(nome,telefone,email),perfil:created_by(nome,creci)')
       .eq('empreendimento_id', foco.empreendimento_id).order('created_at', { ascending: false }), 'carregar propostas');
   }
   function listaPropostas() {
@@ -71,7 +71,7 @@
         <td>${new Date(p.created_at).toLocaleDateString('pt-BR')}</td><td><b>${esc(nU(p.unidade_id))}</b></td>
         <td>${esc(p.contato?.nome || '—')}</td><td>${esc((/Fluxo (.+?) \(/.exec(p.condicoes || '') || [])[1] || '—')}</td>
         <td>${brl(p.valor)}</td><td style="color:var(${d >= -0.005 ? '--verde' : '--vermelho'})">${d >= 0 ? '+' : ''}${d.toFixed(2)}%</td>
-        <td>${esc(p.perfil?.nome || '—')}</td><td><button class="btn btn-mini" data-pdf="${p.id}">PDF</button></td></tr>`; }).join('')}
+        <td>${esc(p.perfil?.nome || '—')}</td><td class="sp-acoes"><button class="btn btn-mini" data-pdf="${p.id}">PDF</button><button class="btn btn-mini btn-remover" data-apagar="${p.id}">Apagar</button></td></tr>`; }).join('')}
     </tbody></table>`;
   }
 
@@ -152,6 +152,16 @@
       const p = propostas.find(x => x.id === b.dataset.pdf), u = unidades.find(x => x.id === p.unidade_id);
       const m = /Fluxo (.+?) \(desconto ([\d.]+)%\)\n?([\s\S]*)/.exec(p.condicoes || '') || [];
       exportarPDF({ u, fluxo: p.fluxo || [], tab: m[1] || '—', desc: +(m[2] || 0), cli: p.contato || {}, obs: m[3] || '', data: p.created_at, corretor: p.perfil });
+    });
+    alvo.querySelectorAll('[data-apagar]').forEach(b => b.onclick = async () => {
+      const p = propostas.find(x => x.id === b.dataset.apagar), nU = (unidades.find(u => u.id === p.unidade_id) || {}).numero;
+      if (!confirm(`Apagar a proposta da unidade ${nU} para ${p.contato?.nome || 'o cliente'}?\n\nO negócio que ela criou no funil também sai. O cadastro do cliente fica.`)) return;
+      await db(supabaseClient.from('proposta').delete().eq('id', p.id), 'apagar a proposta');
+      if (p.negocio_id) {
+        const resto = await db(supabaseClient.from('proposta').select('id').eq('negocio_id', p.negocio_id).limit(1), 'conferir negócio');
+        if (!resto.length) await db(supabaseClient.from('negocio').delete().eq('id', p.negocio_id), 'apagar o negócio');
+      }
+      avisar('Proposta apagada.'); await carregarPropostas(); desenhar();
     });
     alvo.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { filtro = b.dataset.f; desenhar(); });
     alvo.querySelectorAll('[data-un]').forEach(b => b.onclick = () => abrirProposta(b.dataset.un));
