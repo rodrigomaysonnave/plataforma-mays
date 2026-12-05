@@ -128,23 +128,51 @@
   }
 
   // ── Proposta / VPL ───────────────────────────────────────────────────
-  function fluxoTabela(u) {
-    const f = u.fluxo || { entrada: .1, mensais: .15, n_mensais: 42, anuais: .05, n_anuais: 3, saldo: .7 };
-    const v = +u.valor_tabela;
-    return [
-      { tipo: 'Entrada', qtd: 1, valor: v * f.entrada, mes1: 0, passo: 1 },
-      { tipo: 'Mensais', qtd: f.n_mensais, valor: v * f.mensais / f.n_mensais, mes1: 1, passo: 1 },
-      { tipo: 'Anuais (balão)', qtd: f.n_anuais, valor: v * f.anuais / f.n_anuais, mes1: 12, passo: 12 },
-      { tipo: 'Saldo nas chaves', qtd: 1, valor: v * f.saldo, mes1: foco.chaves_mes, passo: 1 },
-    ];
+  // Tabelas da construtora (conferidas nas 72 unidades em 05/12/2026). Todas
+  // partem do valor da 30/70 e dão desconto: cada 10% a mais pago antes das
+  // chaves = 1% (40/60 a 70/30). Durante a obra (100% antes das chaves) é
+  // 7,5% e à vista 15%: as duas fogem da regra, são da tabela.
+  const TABELAS = [
+    { id: '30/70', desc: 0, e: .10, m: .15, a: .05, s: .70 },
+    { id: '40/60', desc: 1, e: .10, m: .20, a: .10, s: .60 },
+    { id: '50/50', desc: 2, e: .10, m: .25, a: .15, s: .50 },
+    { id: '60/40', desc: 3, e: .10, m: .30, a: .20, s: .40 },
+    { id: '70/30', desc: 4, e: .10, m: .35, a: .25, s: .30 },
+    { id: 'Durante a obra', desc: 7.5, e: .20, m: .40, a: .40, s: 0 },
+    { id: 'À vista', desc: 15, vista: true },
+    { id: 'Personalizado', pers: true },
+  ];
+  // Personalizado: desconto pela regra, proporcional (35% antes das chaves = 0,5%).
+  const descPers = p => Math.max(0, (p.e + p.m + p.a - 30) / 10);
+
+  function tabelaAtual(u, id, pers) {
+    const t = TABELAS.find(x => x.id === id) || TABELAS[0];
+    if (t.pers) { const d = descPers(pers); return { id: t.id, desc: d, e: pers.e / 100, m: pers.m / 100, a: pers.a / 100, s: Math.max(0, 1 - (pers.e + pers.m + pers.a) / 100) }; }
+    if (t.id === '30/70' && u.fluxo) { const f = u.fluxo; return { id: t.id, desc: 0, e: f.entrada, m: f.mensais, a: f.anuais, s: f.saldo }; }
+    return t;
   }
+
+  function fluxoDe(u, id, pers) {
+    const t = tabelaAtual(u, id, pers), v = +u.valor_tabela * (1 - t.desc / 100);
+    if (t.vista) return [{ tipo: 'À vista', qtd: 1, valor: v, mes1: 0, passo: 1 }];
+    const l = [
+      { tipo: 'Entrada', qtd: 1, valor: v * t.e, mes1: 0, passo: 1 },
+      { tipo: 'Mensais', qtd: 42, valor: v * t.m / 42, mes1: 1, passo: 1 },
+      { tipo: 'Anuais (balão)', qtd: 3, valor: v * t.a / 3, mes1: 12, passo: 12 },
+    ];
+    if (t.s > 0) l.push({ tipo: 'Saldo nas chaves', qtd: 1, valor: v * t.s, mes1: foco.chaves_mes, passo: 1 });
+    return l.filter(x => x.valor > 0);
+  }
+  const fluxoTabela = u => fluxoDe(u, '30/70');
+  const valorLiquido = () => +P.u.valor_tabela * (1 - tabelaAtual(P.u, P.tab, P.pers).desc / 100);
+
   const total = fl => fl.reduce((s, l) => s + l.qtd * l.valor, 0);
   const vpl = fl => { const i = foco.taxa_vpl_mes / 100; let s = 0; fl.forEach(l => { for (let k = 0; k < l.qtd; k++) s += l.valor / Math.pow(1 + i, l.mes1 + k * l.passo); }); return s; };
 
   async function abrirProposta(id) {
     if (!contatos) contatos = await db(supabaseClient.from('contato').select('id,nome,telefone,email').eq('ativo', true).order('nome'), 'carregar clientes');
     const u = unidades.find(x => x.id === id);
-    P = { u, fluxo: fluxoTabela(u), modo: 'existente', contatoId: '', novo: { nome: '', telefone: '', email: '' }, obs: '' };
+    P = { u, tab: '30/70', pers: { e: 10, m: 15, a: 5 }, fluxo: fluxoTabela(u), modo: 'existente', contatoId: '', novo: { nome: '', telefone: '', email: '' }, obs: '' };
     let fundo = document.querySelector('.sg-painel-fundo');
     if (!fundo) {
       fundo = document.createElement('div'); fundo.className = 'sg-painel-fundo';
@@ -184,6 +212,14 @@
       </div>
 
       <div class="ficha-secao"><h3>Fluxo da proposta</h3>
+        <div class="sp-linha sp-tabelas">${TABELAS.map(t => `<button class="sp-chip${P.tab === t.id ? ' on' : ''}" data-tab="${esc(t.id)}">${esc(t.id)}${t.desc ? ` <small>−${String(t.desc).replace('.', ',')}%</small>` : ''}</button>`).join('')}</div>
+        ${P.tab === 'Personalizado' ? `<div class="sp-linha">
+          <label class="secao-meta">Entrada %</label><input type="number" class="sp-mini" data-pers="e" value="${P.pers.e}">
+          <label class="secao-meta">Mensais %</label><input type="number" class="sp-mini" data-pers="m" value="${P.pers.m}">
+          <label class="secao-meta">Anuais %</label><input type="number" class="sp-mini" data-pers="a" value="${P.pers.a}">
+          <span class="secao-meta">Saldo nas chaves ${Math.max(0, 100 - P.pers.e - P.pers.m - P.pers.a)}% · desconto ${descPers(P.pers).toFixed(2).replace('.', ',')}% (cada 10% antes das chaves acima de 30% = 1%)</span>
+        </div>` : ''}
+        <p class="secao-meta">Tabela ${esc(P.tab)}: ${brl(u.valor_tabela)} − ${tabelaAtual(u, P.tab, P.pers).desc.toString().replace('.', ',')}% = <b>${brl(valorLiquido())}</b></p>
         <div class="sp-rolar"><table class="cad-tabela sp-fluxo"><thead><tr><th>Parcela</th><th>Qtd</th><th>Valor unitário</th><th>1º venc. (mês)</th><th>A cada (meses)</th><th>Subtotal</th><th></th></tr></thead><tbody>
         ${P.fluxo.map((l, i) => `<tr>
           <td><input data-i="${i}" data-k="tipo" value="${esc(l.tipo)}"></td>
@@ -197,12 +233,12 @@
         <div class="sp-linha">
           <button class="btn btn-mini" id="spBalao">+ Balão</button>
           <button class="btn btn-mini" id="spPermuta">+ Permuta</button>
-          <button class="btn btn-mini" id="spReset">Voltar ao fluxo de tabela</button>
-          <button class="btn btn-mini" id="spAjusta">Fechar no valor de tabela (ajusta o saldo)</button>
+          <button class="btn btn-mini" id="spReset">Voltar ao fluxo da tabela escolhida</button>
+          <button class="btn btn-mini" id="spAjusta">Fechar no valor da tabela (ajusta o saldo)</button>
         </div>
         <div class="sp-resumo">
-          <div><span class="secao-meta">Total nominal</span><b>${brl(tP)}</b><span class="secao-meta">${tP >= u.valor_tabela ? '+' : ''}${brl(tP - u.valor_tabela)} vs tabela</span></div>
-          <div><span class="secao-meta">VPL tabela (${foco.taxa_vpl_mes}% a.m.)</span><b>${brl(vT)}</b></div>
+          <div><span class="secao-meta">Total nominal</span><b>${brl(tP)}</b><span class="secao-meta">${tP >= valorLiquido() ? '+' : ''}${brl(tP - valorLiquido())} vs tabela ${esc(P.tab)}</span></div>
+          <div><span class="secao-meta">VPL tabela 30/70 (${foco.taxa_vpl_mes}% a.m.)</span><b>${brl(vT)}</b></div>
           <div class="${ok ? 'sp-ok' : 'sp-ruim'}"><span class="secao-meta">VPL proposta</span><b>${brl(vP)}</b><span class="secao-meta">${dif >= 0 ? '+' : ''}${dif.toFixed(2)}% · ${brl(vP - vT)}</span></div>
         </div>
         <p class="secao-meta">${ok ? 'Proposta igual ou melhor que a tabela em valor presente.' : 'Abaixo da tabela em valor presente: precisa de aprovação da construtora.'}</p>
@@ -224,11 +260,13 @@
     const antesSaldo = () => Math.max(0, P.fluxo.findIndex(l => /saldo/i.test(l.tipo)));
     el.querySelector('#spBalao').onclick = () => { P.fluxo.splice(antesSaldo(), 0, { tipo: 'Balão', qtd: 1, valor: 50000, mes1: 6, passo: 1 }); pintar(); };
     el.querySelector('#spPermuta').onclick = () => { P.fluxo.splice(antesSaldo(), 0, { tipo: 'Permuta / dação', qtd: 1, valor: 0, mes1: 0, passo: 1 }); pintar(); };
-    el.querySelector('#spReset').onclick = () => { P.fluxo = fluxoTabela(u); pintar(); };
+    el.querySelector('#spReset').onclick = () => { P.fluxo = fluxoDe(u, P.tab, P.pers); pintar(); };
+    el.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { P.tab = b.dataset.tab; P.fluxo = fluxoDe(u, P.tab, P.pers); pintar(); });
+    el.querySelectorAll('[data-pers]').forEach(i => i.onchange = () => { P.pers[i.dataset.pers] = Math.max(0, +i.value || 0); P.fluxo = fluxoDe(u, P.tab, P.pers); pintar(); });
     el.querySelector('#spAjusta').onclick = () => {
       const i = P.fluxo.findIndex(l => /saldo/i.test(l.tipo)); if (i < 0) { avisar('Não há linha de saldo.'); return; }
       const outros = total(P.fluxo) - P.fluxo[i].qtd * P.fluxo[i].valor;
-      P.fluxo[i].qtd = 1; P.fluxo[i].valor = Math.max(0, u.valor_tabela - outros); pintar();
+      P.fluxo[i].qtd = 1; P.fluxo[i].valor = Math.max(0, valorLiquido() - outros); pintar();
     };
     el.querySelector('#spSalvar').onclick = salvarProposta;
   }
@@ -254,7 +292,7 @@
     await db(supabaseClient.from('proposta').insert({
       negocio_id: neg.id, contato_id: contatoId, empreendimento_id: emp.id, unidade_id: u.id,
       valor: tP, fluxo: P.fluxo, taxa_vpl_mes: foco.taxa_vpl_mes, vpl_tabela: vT.toFixed(2), vpl_proposta: vP.toFixed(2),
-      condicoes: P.obs || null, situacao: 'rascunho', created_by: Plataforma.perfil.id,
+      condicoes: `Fluxo ${P.tab} (desconto ${tabelaAtual(u, P.tab, P.pers).desc}%)` + (P.obs ? `\n${P.obs}` : ''), situacao: 'rascunho', created_by: Plataforma.perfil.id,
     }), 'salvar a proposta');
     avisar(`Proposta da unidade ${u.numero} salva. Negócio criado no funil, etapa Proposta.`);
     fechar();
