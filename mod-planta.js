@@ -65,6 +65,7 @@
   function desenhar() {
     const ds = unidades.filter(u => u.na_botoeira);
     const vgv = ds.reduce((s, u) => s + +u.valor_tabela, 0);
+    const vgvVend = unidades.filter(u => !u.na_botoeira).reduce((s, u) => s + +u.valor_tabela, 0);
     const nomeU = id => (unidades.find(u => u.id === id) || {}).numero;
     alvo.innerHTML = `
       <div class="secao-topo">
@@ -83,6 +84,7 @@
           <div class="num"><span class="num-v">${ds.length}</span><span class="num-r">Disponíveis de ${unidades.length}</span></div>
           <div class="num"><span class="num-v">${unidades.length - ds.length}</span><span class="num-r">Vendidas</span></div>
           <div class="num"><span class="num-v">${brl0(vgv)}</span><span class="num-r">VGV em estoque</span></div>
+          <div class="num"><span class="num-v">${brl0(vgvVend)}</span><span class="num-r">VGV vendido (${Math.round(vgvVend / (vgv + vgvVend) * 100)}% do total)</span></div>
         </div>
         <div class="sp-filtros">
           <button class="sp-chip${!filtro ? ' on' : ''}" data-f="">Todas</button>
@@ -90,6 +92,7 @@
         </div>
         <div class="sp-rolar">${espelho('botoeira')}</div>
         <p class="secao-meta">Só aparecem as unidades liberadas. Toque numa unidade para montar a proposta.</p>` : `
+        <button class="btn btn-primario" data-aba="botoeira" style="margin-bottom:12px">← Voltar para a botoeira</button>
         <div class="sp-aviso">Toque na unidade para tirar ou devolver à botoeira. Venda tira; distrato devolve. Cada mudança fica registrada.</div>
         <div class="sp-linha">
           <label class="secao-meta">Taxa da VPL (% ao mês)</label><input type="number" step="0.05" id="spTaxa" value="${foco.taxa_vpl_mes}" class="sp-mini">
