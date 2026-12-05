@@ -33,20 +33,32 @@
     vagas.sort((a, b) => a.ordem_pavimento - b.ordem_pavimento || numV(a.codigo) - numV(b.codigo));
   }
   const pavimentos = () => [...new Set(vagas.map(v => v.pavimento))];
-  const precoVaga = v => v.valor_upgrade == null ? 'sem preço' : +v.valor_upgrade === 0 ? 'sem acréscimo' : '+ ' + brl0(v.valor_upgrade);
+  const ajusteTxt = a => a == null ? 'sem preço' : +a === 0 ? 'embutido' : (+a > 0 ? '+ ' : '− ') + brl0(Math.abs(+a));
+  const precoVaga = v => ajusteTxt(v.valor_upgrade);
+  // Item de venda: vaga D sozinha, ou par de S (uma bolinha no painel).
+  const parDe = v => v.par ? vagas.find(x => x.codigo === v.par) : null;
+  const numCod = c => +(c.match(/\d+/) || [9999])[0];
+  function itensVaga() {
+    return vagas.filter(v => { const q = parDe(v); return !q || numCod(v.codigo) < numCod(q.codigo); }).map(v => {
+      const q = parDe(v), aj = v.valor_upgrade ?? q?.valor_upgrade ?? null;
+      return { id: v.id, nome: q ? `${v.codigo} + ${q.codigo}` : v.codigo, ajuste: aj, disponivel: v.disponivel && (!q || q.disponivel),
+        pavimento: v.pavimento, medida: v.medida || q?.medida, categoria: v.categoria };
+    });
+  }
 
   // Configurações: preço de upgrade, medida e disponibilidade de cada vaga.
   function configVagas() {
     return `<div class="ficha-secao"><h3>Vagas de garagem</h3>
-      <p class="secao-meta">Valor de upgrade é o acréscimo sobre a vaga dupla padrão que já vem com o apartamento. Vazio = ainda sem preço; 0 = sem acréscimo. As vagas só entram na proposta (VPL).</p>
+      <p class="secao-meta">Ajuste sobre o preço 30/70 da unidade: 0 = embutido na tabela, + acrescenta, − desconta. Vazio = ainda sem preço. Vagas S são vendidas em par (uma bolinha no painel): informe o par. Ajustar ou marcar uma vaga do par vale para as duas.</p>
       ${pavimentos().map(pv => { const vs = vagas.filter(v => v.pavimento === pv), d = vs.filter(v => v.disponivel).length;
         return `<div class="sp-vagas-pav"><h4>${esc(pv)}</h4><span class="secao-meta">${d} disponíveis de ${vs.length}</span></div>
         <div class="sp-vagas-cfg">${vs.map(v => `
           <div class="sp-vaga-cfg${v.disponivel ? '' : ' sp-vaga-off'}">
-            <div class="sp-vaga-cab"><b>${esc(v.codigo)}</b>${v.categoria ? `<span class="sp-tag">${esc(v.categoria)}</span>` : ''}
+            <div class="sp-vaga-cab"><b>${esc(v.codigo)}</b>${v.categoria ? `<span class="sp-tag">${esc(v.categoria)}</span>` : ''}${v.par ? `<span class="sp-par">par ${esc(v.par)}</span>` : ''}
               <button type="button" class="sp-vaga-status" data-vaga-tog="${v.id}" title="Tocar para alternar">${v.disponivel ? 'Disponível' : 'Vendida'}</button></div>
             <label><span>Medida</span><input type="text" placeholder="—" value="${esc(v.medida || '')}" data-vaga="${v.id}" data-campo="medida"></label>
-            <label><span>Upgrade R$</span><input type="number" step="1000" placeholder="—" value="${v.valor_upgrade ?? ''}" data-vaga="${v.id}" data-campo="valor_upgrade"></label>
+            <label><span>Ajuste R$ (+/−)</span><input type="number" step="1000" placeholder="—" value="${v.valor_upgrade ?? ''}" data-vaga="${v.id}" data-campo="valor_upgrade"></label>
+            <label class="sp-vaga-parcampo"><span>Par</span><input type="text" placeholder="sozinha" value="${esc(v.par || '')}" data-vaga="${v.id}" data-campo="par"></label>
           </div>`).join('')}</div>`; }).join('')}
     </div>`;
   }
@@ -151,7 +163,8 @@
     alvo.querySelectorAll('[data-pdf]').forEach(b => b.onclick = () => {
       const p = propostas.find(x => x.id === b.dataset.pdf), u = unidades.find(x => x.id === p.unidade_id);
       const m = /Fluxo (.+?) \(desconto ([\d.]+)%\)\n?([\s\S]*)/.exec(p.condicoes || '') || [];
-      exportarPDF({ u, fluxo: p.fluxo || [], tab: m[1] || '—', desc: +(m[2] || 0), cli: p.contato || {}, obs: m[3] || '', data: p.created_at, corretor: p.perfil });
+      exportarPDF({ u, fluxo: p.fluxo || [], tab: m[1] || '—', desc: +(m[2] || 0), cli: p.contato || {}, obs: m[3] || '', data: p.created_at, corretor: p.perfil,
+        vagasP: (p.vagas || []).filter(v => v.ajuste !== undefined).map(v => ({ codigo: v.codigo, ajuste: +v.ajuste })) });
     });
     alvo.querySelectorAll('[data-apagar]').forEach(b => b.onclick = async () => {
       const p = propostas.find(x => x.id === b.dataset.apagar), nU = (unidades.find(u => u.id === p.unidade_id) || {}).numero;
@@ -168,14 +181,23 @@
     alvo.querySelectorAll('[data-cfg]').forEach(b => b.onclick = () => alternar(b.dataset.cfg));
     alvo.querySelectorAll('[data-vaga]').forEach(i => i.onchange = async () => {
       const v = vagas.find(x => x.id === i.dataset.vaga), c = i.dataset.campo;
-      const val = c === 'disponivel' ? i.checked : c === 'valor_upgrade' ? (i.value === '' ? null : +i.value) : (i.value.trim() || null);
+      const val = c === 'valor_upgrade' ? (i.value === '' ? null : +i.value) : c === 'par' ? (i.value.trim().toUpperCase() || null) : (i.value.trim() || null);
+      if (c === 'par') {
+        const antigo = parDe(v); if (antigo) { await db(supabaseClient.from('empreendimento_vaga').update({ par: null }).eq('id', antigo.id), 'salvar par'); antigo.par = null; }
+        const novo = val && vagas.find(x => x.codigo === val);
+        if (val && !novo) { avisar(`Não existe a vaga ${val}.`); i.value = v.par || ''; return; }
+        if (novo) { await db(supabaseClient.from('empreendimento_vaga').update({ par: v.codigo }).eq('id', novo.id), 'salvar par'); novo.par = v.codigo; }
+      } else if (c === 'valor_upgrade' && parDe(v)) {
+        const q = parDe(v); await db(supabaseClient.from('empreendimento_vaga').update({ valor_upgrade: val }).eq('id', q.id), 'salvar vaga'); q.valor_upgrade = val;
+      }
       await db(supabaseClient.from('empreendimento_vaga').update({ [c]: val }).eq('id', v.id), 'salvar vaga');
-      v[c] = val;
+      v[c] = val; if (c !== 'medida') { const y = window.scrollY; desenhar(); window.scrollTo(0, y); }
     });
     alvo.querySelectorAll('[data-vaga-tog]').forEach(b => b.onclick = async () => {
       const v = vagas.find(x => x.id === b.dataset.vagaTog);
-      await db(supabaseClient.from('empreendimento_vaga').update({ disponivel: !v.disponivel }).eq('id', v.id), 'salvar vaga');
-      v.disponivel = !v.disponivel; const y = window.scrollY; desenhar(); window.scrollTo(0, y);
+      const alvos = [v, parDe(v)].filter(Boolean), nv = !v.disponivel;
+      await db(supabaseClient.from('empreendimento_vaga').update({ disponivel: nv }).in('id', alvos.map(x => x.id)), 'salvar vaga');
+      alvos.forEach(x => { x.disponivel = nv; }); const y = window.scrollY; desenhar(); window.scrollTo(0, y);
     });
     const sc = alvo.querySelector('#spSalvarCfg');
     if (sc) sc.onclick = async () => {
@@ -221,7 +243,7 @@
   }
 
   function fluxoDe(u, id, pers) {
-    const t = tabelaAtual(u, id, pers), v = +u.valor_tabela * (1 - t.desc / 100);
+    const t = tabelaAtual(u, id, pers), v = (+u.valor_tabela + somaVagas()) * (1 - t.desc / 100);
     if (t.vista) return [{ tipo: 'À vista', qtd: 1, valor: v, mes1: 0, passo: 1 }];
     const l = [
       { tipo: 'Entrada', qtd: 1, valor: v * t.e, mes1: 0, passo: 1 },
@@ -231,12 +253,12 @@
     if (t.s > 0) l.push({ tipo: 'Saldo nas chaves', qtd: 1, valor: v * t.s, mes1: foco.chaves_mes, passo: 1 });
     return l.filter(x => x.valor > 0);
   }
-  const linhasVagas = () => P.vagasSel.map(id => { const v = vagas.find(x => x.id === id);
-    return { tipo: `Upgrade vaga ${v.codigo}`, qtd: 1, valor: +(v.valor_upgrade || 0), mes1: 0, passo: 1, vaga: v.id }; });
-  const somaVagas = () => P ? linhasVagas().reduce((s, l) => s + l.valor, 0) : 0;
-  const comVagas = fl => [...fl.filter(l => !l.vaga), ...linhasVagas()];
+  // O ajuste das vagas entra no valor 30/70 da unidade e recebe o desconto da tabela.
+  const vagasEscolhidas = () => P ? P.vagasSel.map(id => itensVaga().find(x => x.id === id)).filter(Boolean) : [];
+  const somaVagas = () => vagasEscolhidas().reduce((s, x) => s + +(x.ajuste || 0), 0);
+  const comVagas = fl => fl.filter(l => !l.vaga);
   const fluxoTabela = u => fluxoDe(u, '30/70');
-  const valorLiquido = () => +P.u.valor_tabela * (1 - tabelaAtual(P.u, P.tab, P.pers).desc / 100) + somaVagas();
+  const valorLiquido = () => (+P.u.valor_tabela + somaVagas()) * (1 - tabelaAtual(P.u, P.tab, P.pers).desc / 100);
 
   const total = fl => fl.reduce((s, l) => s + l.qtd * l.valor, 0);
   const vpl = fl => { const i = foco.taxa_vpl_mes / 100; let s = 0; fl.forEach(l => { for (let k = 0; k < l.qtd; k++) s += l.valor / Math.pow(1 + i, l.mes1 + k * l.passo); }); return s; };
@@ -315,16 +337,16 @@
       </div>
 
       <div class="ficha-secao"><h3>Vagas de garagem</h3>
-        <p class="secao-meta">A unidade já inclui uma vaga dupla padrão (lado a lado). Adicione aqui os upgrades.</p>
+        <p class="secao-meta">Escolha a vaga da unidade. Embutida não muda o preço; + acrescenta e − desconta no valor 30/70, e o desconto da tabela vale sobre o total.</p>
         <div class="sp-linha">
           <select id="spVagaSel"><option value="">Escolher vaga…</option>
-            ${pavimentos().map(pv => `<optgroup label="${esc(pv)}">${vagas.filter(v => v.pavimento === pv && v.disponivel && !P.vagasSel.includes(v.id)).map(v =>
-              `<option value="${v.id}">${esc(v.codigo)}${v.categoria ? ' · ' + esc(v.categoria) : ''}${v.medida ? ' · ' + esc(v.medida) : ''} · ${precoVaga(v)}</option>`).join('')}</optgroup>`).join('')}
+            ${pavimentos().map(pv => `<optgroup label="${esc(pv)}">${itensVaga().filter(v => v.pavimento === pv && v.disponivel && !P.vagasSel.includes(v.id)).map(v =>
+              `<option value="${v.id}">${esc(v.nome)}${v.categoria ? ' · ' + esc(v.categoria) : ''}${v.medida ? ' · ' + esc(v.medida) : ''} · ${ajusteTxt(v.ajuste)}</option>`).join('')}</optgroup>`).join('')}
           </select>
-          <button class="btn btn-mini" id="spVagaAdd" type="button">+ Adicionar vaga</button>
+          <button class="btn btn-mini" id="spVagaAdd" type="button">Escolher</button>
         </div>
-        ${P.vagasSel.length ? `<div class="sp-linha">${P.vagasSel.map(id => { const v = vagas.find(x => x.id === id);
-          return `<span class="sp-chip on">${esc(v.codigo)} · ${precoVaga(v)} <button class="sp-chip-x" data-vaga-del="${id}" type="button">×</button></span>`; }).join('')}</div>` : ''}
+        ${P.vagasSel.length ? `<div class="sp-linha">${vagasEscolhidas().map(v =>
+          `<span class="sp-chip on">${esc(v.nome)} · ${ajusteTxt(v.ajuste)} <button class="sp-chip-x" data-vaga-del="${v.id}" type="button">×</button></span>`).join('')}</div>` : ''}
       </div>
 
       <div class="ficha-secao"><h3>Fluxo da proposta</h3>
@@ -335,7 +357,7 @@
           <label class="secao-meta">Anuais %</label><input type="number" class="sp-mini" data-pers="a" value="${P.pers.a}">
           <span class="secao-meta">Saldo nas chaves ${Math.max(0, 100 - P.pers.e - P.pers.m - P.pers.a)}% · desconto ${descPers(P.pers).toFixed(2).replace('.', ',')}% (cada 10% antes das chaves acima de 30% = 1%)</span>
         </div>` : ''}
-        <p class="secao-meta">Tabela ${esc(P.tab)}: ${brl(u.valor_tabela)} − ${tabelaAtual(u, P.tab, P.pers).desc.toString().replace('.', ',')}% = <b>${brl(valorLiquido())}</b></p>
+        <p class="secao-meta">Tabela ${esc(P.tab)}: ${brl(u.valor_tabela)}${somaVagas() ? ` ${somaVagas() > 0 ? '+' : '−'} vaga ${brl(Math.abs(somaVagas()))}` : ''} − ${tabelaAtual(u, P.tab, P.pers).desc.toString().replace('.', ',')}% = <b>${brl(valorLiquido())}</b></p>
         <div class="sp-rolar"><table class="cad-tabela sp-fluxo"><thead><tr><th>Parcela</th><th>Qtd</th><th>Valor unitário</th><th title="Mês do primeiro vencimento">1º mês</th><th title="Intervalo entre parcelas, em meses">A cada</th><th>Subtotal</th><th></th></tr></thead><tbody>
         ${P.fluxo.map((l, i) => `<tr>
           <td><input data-i="${i}" data-k="tipo" value="${esc(l.tipo)}"></td>
@@ -391,9 +413,9 @@
     el.querySelector('#spPermuta').onclick = () => { P.fluxo.splice(antesSaldo(), 0, { tipo: 'Permuta / dação', qtd: 1, valor: 0, mes1: 0, passo: 1 }); rebalancear(-1); pintar(); };
     el.querySelector('#spReset').onclick = () => { P.fluxo = comVagas(fluxoDe(u, P.tab, P.pers)); pintar(); };
     el.querySelector('#spVagaAdd').onclick = () => { const id = el.querySelector('#spVagaSel').value; if (!id) return;
-      const v = vagas.find(x => x.id === id); if (v.valor_upgrade == null) avisar(`${v.codigo} ainda não tem preço: o valor entra zerado, preencha na linha do fluxo.`);
-      P.vagasSel.push(id); P.fluxo = comVagas(P.fluxo); pintar(); };
-    el.querySelectorAll('[data-vaga-del]').forEach(b => b.onclick = () => { P.vagasSel = P.vagasSel.filter(x => x !== b.dataset.vagaDel); P.fluxo = comVagas(P.fluxo); pintar(); });
+      const v = itensVaga().find(x => x.id === id); if (v.ajuste == null) avisar(`${v.nome} ainda não tem preço no sistema: entra como embutida.`);
+      P.vagasSel.push(id); P.fluxo = fluxoDe(u, P.tab, P.pers); pintar(); };
+    el.querySelectorAll('[data-vaga-del]').forEach(b => b.onclick = () => { P.vagasSel = P.vagasSel.filter(x => x !== b.dataset.vagaDel); P.fluxo = fluxoDe(u, P.tab, P.pers); pintar(); });
     el.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { P.tab = b.dataset.tab; P.fluxo = comVagas(fluxoDe(u, P.tab, P.pers)); pintar(); });
     el.querySelectorAll('[data-pers]').forEach(i => i.onchange = () => { P.pers[i.dataset.pers] = Math.max(i.dataset.pers === 'e' ? 10 : 0, +i.value || 0); if (i.dataset.pers === 'e' && +i.value < 10) avisar('A entrada mínima é 10%.'); P.fluxo = comVagas(fluxoDe(u, P.tab, P.pers)); pintar(); });
     el.querySelector('#spSalvar').onclick = () => salvarProposta(true);
@@ -420,13 +442,14 @@
     }).select('id'), 'criar o negócio');
     await db(supabaseClient.from('proposta').insert({
       negocio_id: neg.id, contato_id: contatoId, empreendimento_id: emp.id, unidade_id: u.id,
-      valor: tP, fluxo: P.fluxo, taxa_vpl_mes: foco.taxa_vpl_mes, vpl_tabela: vT.toFixed(2), vpl_proposta: vP.toFixed(2), vagas: P.fluxo.filter(l => l.vaga).map(l => ({ id: l.vaga, codigo: l.tipo.replace('Upgrade vaga ', ''), valor: l.valor })),
+      valor: tP, fluxo: P.fluxo, taxa_vpl_mes: foco.taxa_vpl_mes, vpl_tabela: vT.toFixed(2), vpl_proposta: vP.toFixed(2), vagas: vagasEscolhidas().map(v => ({ id: v.id, codigo: v.nome, ajuste: +(v.ajuste || 0) })),
       condicoes: `Fluxo ${P.tab} (desconto ${tabelaAtual(u, P.tab, P.pers).desc}%)` + (P.obs ? `\n${P.obs}` : ''), situacao: 'rascunho', created_by: Plataforma.perfil.id,
     }), 'salvar a proposta');
     avisar(`Proposta da unidade ${u.numero} salva. Negócio criado no funil, etapa Proposta.`);
     if (exportar) {
       const cli = contatos.find(c => c.id === contatoId) || {};
-      exportarPDF({ u, fluxo: P.fluxo, tab: P.tab, desc: tabelaAtual(u, P.tab, P.pers).desc, cli, obs: P.obs, data: new Date() });
+      exportarPDF({ u, fluxo: P.fluxo, tab: P.tab, desc: tabelaAtual(u, P.tab, P.pers).desc, cli, obs: P.obs, data: new Date(),
+        vagasP: vagasEscolhidas().map(v => ({ codigo: v.nome, ajuste: +(v.ajuste || 0) })) });
     }
     fechar();
   }
@@ -434,10 +457,11 @@
   // ── PDF da proposta ─────────────────────────────────────────────────
   // Abre a proposta formatada numa janela e chama a impressão: no Mac é
   // "Salvar como PDF". Vai para o cliente, então não mostra VPL.
-  function exportarPDF({ u, fluxo, tab, desc, cli, obs, data, corretor }) {
+  function exportarPDF({ u, fluxo, tab, desc, cli, obs, data, corretor, vagasP = [] }) {
+    const ajV = vagasP.reduce((s, v) => s + v.ajuste, 0), base = +u.valor_tabela + ajV;
     const d0 = new Date(data);
     const venc = m => { const d = new Date(d0); d.setMonth(d.getMonth() + m); return d.toLocaleDateString('pt-BR', { month: '2-digit', year: 'numeric' }); };
-    const tot = total(fluxo), liq = +u.valor_tabela * (1 - desc / 100);
+    const tot = total(fluxo), liq = base * (1 - desc / 100);
     const linhas = fluxo.filter(l => l.qtd * l.valor > 0.005).map(l => {
       const ult = l.mes1 + (l.qtd - 1) * l.passo;
       const quando = l.qtd > 1 ? `${venc(l.mes1)} a ${venc(ult)}${l.passo > 1 ? ` (a cada ${l.passo} meses)` : ''}` : (l.mes1 === 0 ? 'Na assinatura' : venc(l.mes1));
@@ -486,12 +510,12 @@
       <h2>Condição</h2>
       <div class="grade">
         <div><span>Tabela</span><b>${esc(tab)}</b></div>
-        <div><span>Valor de tabela</span><b>${brl(u.valor_tabela)}</b></div>
+        <div><span>Valor de tabela${ajV ? ' (com vaga)' : ''}</span><b>${brl(base)}</b></div>
         <div><span>Desconto</span><b>${String(+desc.toFixed(2)).replace('.', ',')}%</b></div>
         <div><span>Valor da proposta</span><b>${brl(tot)}</b></div>
       </div>
 
-      <p class="sub">Inclui vaga de garagem dupla padrão${fluxo.some(l => l.vaga || /^Upgrade vaga/.test(l.tipo)) ? ' e upgrade: ' + fluxo.filter(l => l.vaga || /^Upgrade vaga/.test(l.tipo)).map(l => esc(l.tipo.replace('Upgrade vaga ', 'vaga '))).join(', ') : ''}.</p>
+      <p class="sub">${vagasP.length ? 'Vaga de garagem: ' + vagasP.map(v => `${esc(v.codigo)}${v.ajuste ? ` (${v.ajuste > 0 ? '+' : '−'} ${brl(Math.abs(v.ajuste))} sobre a tabela)` : ' (embutida no preço)'}`).join(', ') + '.' : 'Vaga de garagem dupla padrão inclusa; vaga a definir.'}</p>
 
       <h2>Forma de pagamento</h2>
       <table><thead><tr><th>Parcela</th><th class="c">Qtd</th><th class="r">Valor</th><th>Vencimento</th><th class="r">Subtotal</th></tr></thead>

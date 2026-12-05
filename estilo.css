@@ -2364,3 +2364,5 @@ span.rd-chip { cursor: default; }
 .sp-fluxo th:nth-child(2) { width: 10%; }
 .sp-fluxo th:nth-child(6) { width: 17%; }
 .sp-fluxo input:disabled { opacity: .7; cursor: not-allowed; background: var(--superficie-2); }
+.sp-par { font-size: 10.5px; color: var(--texto-fraco); margin-left: 2px; }
+.sp-vaga-parcampo { grid-column: 1 / -1; }
