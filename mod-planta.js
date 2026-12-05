@@ -19,7 +19,7 @@
   const brl = v => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const brl0 = v => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { maximumFractionDigits: 0 });
 
-  let alvo, foco, emp, unidades = [], movs = [], aba = 'botoeira', filtro = '', voltar, P = null, contatos = null;
+  let vagas = [], alvo, foco, emp, unidades = [], movs = [], aba = 'botoeira', filtro = '', voltar, P = null, contatos = null;
 
   async function carregar() {
     [[emp], unidades] = await Promise.all([
@@ -27,6 +27,27 @@
       db(supabaseClient.from('empreendimento_unidade').select('*').eq('empreendimento_id', foco.empreendimento_id), 'carregar unidades'),
     ]);
     unidades.forEach(u => { u.n = +u.numero; });
+    vagas = await db(supabaseClient.from('empreendimento_vaga').select('*').eq('empreendimento_id', foco.empreendimento_id)
+      .order('ordem_pavimento'), 'carregar vagas');
+    const numV = c => +(c.match(/\d+/) || [999])[0] + (c.startsWith('Spec') ? 1000 : 0);
+    vagas.sort((a, b) => a.ordem_pavimento - b.ordem_pavimento || numV(a.codigo) - numV(b.codigo));
+  }
+  const pavimentos = () => [...new Set(vagas.map(v => v.pavimento))];
+  const precoVaga = v => v.valor_upgrade == null ? 'sem preço' : +v.valor_upgrade === 0 ? 'sem acréscimo' : '+ ' + brl0(v.valor_upgrade);
+
+  // Configurações: preço de upgrade, medida e disponibilidade de cada vaga.
+  function configVagas() {
+    return `<div class="ficha-secao"><h3>Vagas de garagem</h3>
+      <p class="secao-meta">Valor de upgrade é o acréscimo sobre a vaga dupla padrão que já vem com o apartamento. Vazio = ainda sem preço; 0 = sem acréscimo. As vagas só entram na proposta (VPL).</p>
+      ${pavimentos().map(pv => `<h4 class="sp-subtitulo">${esc(pv)}</h4>
+        <div class="sp-vagas-cfg">${vagas.filter(v => v.pavimento === pv).map(v => `
+          <div class="sp-vaga-cfg${v.disponivel ? '' : ' sp-vaga-off'}">
+            <div class="sp-vaga-cab"><b>${esc(v.codigo)}</b>${v.categoria ? `<span class="sp-tag">${esc(v.categoria)}</span>` : ''}</div>
+            <input type="text" placeholder="medida" value="${esc(v.medida || '')}" data-vaga="${v.id}" data-campo="medida">
+            <input type="number" step="1000" placeholder="upgrade R$" value="${v.valor_upgrade ?? ''}" data-vaga="${v.id}" data-campo="valor_upgrade">
+            <label class="secao-meta"><input type="checkbox" ${v.disponivel ? 'checked' : ''} data-vaga="${v.id}" data-campo="disponivel"> disponível</label>
+          </div>`).join('')}</div>`).join('')}
+    </div>`;
   }
 
   async function carregarMovs() {
@@ -119,6 +140,7 @@
           <button class="btn" id="spSalvarCfg">Salvar</button>
         </div>
         <div class="sp-rolar">${espelho('config')}</div>
+        ${configVagas()}
         <div class="ficha-secao"><h3>Movimentação</h3>
           <ul class="cfg-itens">${movs.map(m => `<li class="cfg-item"><div class="cfg-item-nome"><strong>${esc(nomeU(m.unidade_id))}</strong> · ${m.na_botoeira ? 'na botoeira' : 'vendida'} · ${new Date(m.quando).toLocaleString('pt-BR')}
             <br><span class="secao-meta">${esc(m.motivo || '')}</span></div></li>`).join('')}</ul></div>`}`;
@@ -133,6 +155,12 @@
     alvo.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { filtro = b.dataset.f; desenhar(); });
     alvo.querySelectorAll('[data-un]').forEach(b => b.onclick = () => abrirProposta(b.dataset.un));
     alvo.querySelectorAll('[data-cfg]').forEach(b => b.onclick = () => alternar(b.dataset.cfg));
+    alvo.querySelectorAll('[data-vaga]').forEach(i => i.onchange = async () => {
+      const v = vagas.find(x => x.id === i.dataset.vaga), c = i.dataset.campo;
+      const val = c === 'disponivel' ? i.checked : c === 'valor_upgrade' ? (i.value === '' ? null : +i.value) : (i.value.trim() || null);
+      await db(supabaseClient.from('empreendimento_vaga').update({ [c]: val }).eq('id', v.id), 'salvar vaga');
+      v[c] = val; i.closest('.sp-vaga-cfg').classList.toggle('sp-vaga-off', !v.disponivel);
+    });
     const sc = alvo.querySelector('#spSalvarCfg');
     if (sc) sc.onclick = async () => {
       const taxa = +alvo.querySelector('#spTaxa').value, chaves = +alvo.querySelector('#spChaves').value;
@@ -187,8 +215,12 @@
     if (t.s > 0) l.push({ tipo: 'Saldo nas chaves', qtd: 1, valor: v * t.s, mes1: foco.chaves_mes, passo: 1 });
     return l.filter(x => x.valor > 0);
   }
+  const linhasVagas = () => P.vagasSel.map(id => { const v = vagas.find(x => x.id === id);
+    return { tipo: `Upgrade vaga ${v.codigo}`, qtd: 1, valor: +(v.valor_upgrade || 0), mes1: 0, passo: 1, vaga: v.id }; });
+  const somaVagas = () => P ? linhasVagas().reduce((s, l) => s + l.valor, 0) : 0;
+  const comVagas = fl => [...fl.filter(l => !l.vaga), ...linhasVagas()];
   const fluxoTabela = u => fluxoDe(u, '30/70');
-  const valorLiquido = () => +P.u.valor_tabela * (1 - tabelaAtual(P.u, P.tab, P.pers).desc / 100);
+  const valorLiquido = () => +P.u.valor_tabela * (1 - tabelaAtual(P.u, P.tab, P.pers).desc / 100) + somaVagas();
 
   const total = fl => fl.reduce((s, l) => s + l.qtd * l.valor, 0);
   const vpl = fl => { const i = foco.taxa_vpl_mes / 100; let s = 0; fl.forEach(l => { for (let k = 0; k < l.qtd; k++) s += l.valor / Math.pow(1 + i, l.mes1 + k * l.passo); }); return s; };
@@ -196,7 +228,7 @@
   async function abrirProposta(id) {
     if (!contatos) contatos = await db(supabaseClient.from('contato').select('id,nome,telefone,email').eq('ativo', true).order('nome'), 'carregar clientes');
     const u = unidades.find(x => x.id === id);
-    P = { u, tab: '30/70', pers: { e: 10, m: 15, a: 5 }, fluxo: fluxoTabela(u), modo: 'existente', contatoId: '', novo: { nome: '', telefone: '', email: '' }, obs: '' };
+    P = { u, vagasSel: [], tab: '30/70', pers: { e: 10, m: 15, a: 5 }, fluxo: fluxoTabela(u), modo: 'existente', contatoId: '', novo: { nome: '', telefone: '', email: '' }, obs: '' };
     let fundo = document.querySelector('.sg-painel-fundo');
     if (!fundo) {
       fundo = document.createElement('div'); fundo.className = 'sg-painel-fundo';
@@ -211,7 +243,7 @@
 
   function pintar() {
     const el = document.getElementById('spPainel'); if (!el) return;
-    const u = P.u, vT = vpl(fluxoTabela(u)), vP = vpl(P.fluxo), tP = total(P.fluxo), dif = (vP / vT - 1) * 100;
+    const u = P.u, vT = vpl(comVagas(fluxoTabela(u))), vP = vpl(P.fluxo), tP = total(P.fluxo), dif = (vP / vT - 1) * 100;
     const ok = dif >= -0.005;
     el.innerHTML = `
       <div class="sg-painel-topo">
@@ -233,6 +265,19 @@
             <input id="spNTel" placeholder="WhatsApp" value="${esc(P.novo.telefone)}">
             <input id="spNEmail" placeholder="E-mail" value="${esc(P.novo.email)}">
           </div>`}
+      </div>
+
+      <div class="ficha-secao"><h3>Vagas de garagem</h3>
+        <p class="secao-meta">A unidade já inclui uma vaga dupla padrão (lado a lado). Adicione aqui os upgrades.</p>
+        <div class="sp-linha">
+          <select id="spVagaSel"><option value="">Escolher vaga…</option>
+            ${pavimentos().map(pv => `<optgroup label="${esc(pv)}">${vagas.filter(v => v.pavimento === pv && v.disponivel && !P.vagasSel.includes(v.id)).map(v =>
+              `<option value="${v.id}">${esc(v.codigo)}${v.categoria ? ' · ' + esc(v.categoria) : ''}${v.medida ? ' · ' + esc(v.medida) : ''} · ${precoVaga(v)}</option>`).join('')}</optgroup>`).join('')}
+          </select>
+          <button class="btn btn-mini" id="spVagaAdd" type="button">+ Adicionar vaga</button>
+        </div>
+        ${P.vagasSel.length ? `<div class="sp-linha">${P.vagasSel.map(id => { const v = vagas.find(x => x.id === id);
+          return `<span class="sp-chip on">${esc(v.codigo)} · ${precoVaga(v)} <button class="sp-chip-x" data-vaga-del="${id}" type="button">×</button></span>`; }).join('')}</div>` : ''}
       </div>
 
       <div class="ficha-secao"><h3>Fluxo da proposta</h3>
@@ -280,13 +325,17 @@
       const l = P.fluxo[i.dataset.i], k = i.dataset.k;
       l[k] = k === 'tipo' ? i.value : (+i.value || (k === 'passo' ? 1 : 0)); pintar();
     });
-    el.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { P.fluxo.splice(+b.dataset.del, 1); pintar(); });
+    el.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { const l = P.fluxo.splice(+b.dataset.del, 1)[0]; if (l?.vaga) P.vagasSel = P.vagasSel.filter(x => x !== l.vaga); pintar(); });
     const antesSaldo = () => Math.max(0, P.fluxo.findIndex(l => /saldo/i.test(l.tipo)));
     el.querySelector('#spBalao').onclick = () => { P.fluxo.splice(antesSaldo(), 0, { tipo: 'Balão', qtd: 1, valor: 50000, mes1: 6, passo: 1 }); pintar(); };
     el.querySelector('#spPermuta').onclick = () => { P.fluxo.splice(antesSaldo(), 0, { tipo: 'Permuta / dação', qtd: 1, valor: 0, mes1: 0, passo: 1 }); pintar(); };
-    el.querySelector('#spReset').onclick = () => { P.fluxo = fluxoDe(u, P.tab, P.pers); pintar(); };
-    el.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { P.tab = b.dataset.tab; P.fluxo = fluxoDe(u, P.tab, P.pers); pintar(); });
-    el.querySelectorAll('[data-pers]').forEach(i => i.onchange = () => { P.pers[i.dataset.pers] = Math.max(0, +i.value || 0); P.fluxo = fluxoDe(u, P.tab, P.pers); pintar(); });
+    el.querySelector('#spReset').onclick = () => { P.fluxo = comVagas(fluxoDe(u, P.tab, P.pers)); pintar(); };
+    el.querySelector('#spVagaAdd').onclick = () => { const id = el.querySelector('#spVagaSel').value; if (!id) return;
+      const v = vagas.find(x => x.id === id); if (v.valor_upgrade == null) avisar(`${v.codigo} ainda não tem preço: o valor entra zerado, preencha na linha do fluxo.`);
+      P.vagasSel.push(id); P.fluxo = comVagas(P.fluxo); pintar(); };
+    el.querySelectorAll('[data-vaga-del]').forEach(b => b.onclick = () => { P.vagasSel = P.vagasSel.filter(x => x !== b.dataset.vagaDel); P.fluxo = comVagas(P.fluxo); pintar(); });
+    el.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { P.tab = b.dataset.tab; P.fluxo = comVagas(fluxoDe(u, P.tab, P.pers)); pintar(); });
+    el.querySelectorAll('[data-pers]').forEach(i => i.onchange = () => { P.pers[i.dataset.pers] = Math.max(0, +i.value || 0); P.fluxo = comVagas(fluxoDe(u, P.tab, P.pers)); pintar(); });
     el.querySelector('#spAjusta').onclick = () => {
       const i = P.fluxo.findIndex(l => /saldo/i.test(l.tipo)); if (i < 0) { avisar('Não há linha de saldo.'); return; }
       const outros = total(P.fluxo) - P.fluxo[i].qtd * P.fluxo[i].valor;
@@ -308,7 +357,7 @@
       contatoId = c.id; contatos.push(c);
     }
     if (!contatoId) { avisar('Escolha um cliente da lista ou cadastre um novo.'); return; }
-    const tP = total(P.fluxo), vT = vpl(fluxoTabela(u)), vP = vpl(P.fluxo);
+    const tP = total(P.fluxo), vT = vpl(comVagas(fluxoTabela(u))), vP = vpl(P.fluxo);
     const [neg] = await db(supabaseClient.from('negocio').insert({
       contato_id: contatoId, empreendimento_id: emp.id, etapa_id: ETAPA_PROPOSTA, temperatura: 'quente',
       valor: tP, corretor_id: Plataforma.perfil.id, created_by: Plataforma.perfil.id,
@@ -316,7 +365,7 @@
     }).select('id'), 'criar o negócio');
     await db(supabaseClient.from('proposta').insert({
       negocio_id: neg.id, contato_id: contatoId, empreendimento_id: emp.id, unidade_id: u.id,
-      valor: tP, fluxo: P.fluxo, taxa_vpl_mes: foco.taxa_vpl_mes, vpl_tabela: vT.toFixed(2), vpl_proposta: vP.toFixed(2),
+      valor: tP, fluxo: P.fluxo, taxa_vpl_mes: foco.taxa_vpl_mes, vpl_tabela: vT.toFixed(2), vpl_proposta: vP.toFixed(2), vagas: P.fluxo.filter(l => l.vaga).map(l => ({ id: l.vaga, codigo: l.tipo.replace('Upgrade vaga ', ''), valor: l.valor })),
       condicoes: `Fluxo ${P.tab} (desconto ${tabelaAtual(u, P.tab, P.pers).desc}%)` + (P.obs ? `\n${P.obs}` : ''), situacao: 'rascunho', created_by: Plataforma.perfil.id,
     }), 'salvar a proposta');
     avisar(`Proposta da unidade ${u.numero} salva. Negócio criado no funil, etapa Proposta.`);
@@ -386,6 +435,8 @@
         <div><span>Desconto</span><b>${String(+desc.toFixed(2)).replace('.', ',')}%</b></div>
         <div><span>Valor da proposta</span><b>${brl(tot)}</b></div>
       </div>
+
+      <p class="sub">Inclui vaga de garagem dupla padrão${fluxo.some(l => l.vaga || /^Upgrade vaga/.test(l.tipo)) ? ' e upgrade: ' + fluxo.filter(l => l.vaga || /^Upgrade vaga/.test(l.tipo)).map(l => esc(l.tipo.replace('Upgrade vaga ', 'vaga '))).join(', ') : ''}.</p>
 
       <h2>Forma de pagamento</h2>
       <table><thead><tr><th>Parcela</th><th class="c">Qtd</th><th class="r">Valor</th><th>Vencimento</th><th class="r">Subtotal</th></tr></thead>
