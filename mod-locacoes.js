@@ -339,6 +339,8 @@
   // MÊS A MÊS
   // ══════════════════════════════════════════════════════════════════
   // Chama a função do servidor que fala com o Asaas (edge function "asaas").
+  const PIX_SITU = { ENVIANDO: 'enviando', PENDING: 'pendente', BANK_PROCESSING: 'no banco', DONE: 'concluído',
+    FAILED: 'falhou', CANCELLED: 'cancelado' };
   async function chamarAsaas(acao, cobranca, extra = {}) {
     const { data, error } = await supabaseClient.functions.invoke('asaas', { body: { acao, cobranca, ...extra } });
     if (error) {
@@ -439,8 +441,12 @@
               <div class="lo-acoes">
                 ${r.repassado_em ? `<span class="cad-selo cad-selo-vitrine">repassado ${dataBr(r.repassado_em)}</span>
                   <button class="btn btn-mini" data-desrepassar="${r.id}">Desfazer</button>`
+                  : r.asaas_transfer_id ? `<span class="cad-selo cad-selo-restrito">Pix ${esc(PIX_SITU[r.asaas_transfer_status] || r.asaas_transfer_status || 'enviado')}</span>
+                  <button class="btn btn-mini" data-conferir-pix="${r.id}">Conferir Pix</button>`
                   : `<span class="cad-selo cad-selo-restrito">a repassar</span>
-                  <button class="btn btn-mini btn-primario" data-repassar="${r.id}">Repassado</button>`}
+                  ${p.pix ? `<button class="btn btn-mini btn-primario" data-pix-repasse="${r.id}">Repassar via Pix</button>` : ''}
+                  <button class="btn btn-mini" data-repassar="${r.id}">Já paguei por fora</button>`}
+                ${r.comprovante_url ? `<a class="btn btn-mini" href="${esc(r.comprovante_url)}" target="_blank" rel="noopener">Comprovante</a>` : ''}
                 <button class="btn btn-mini" data-extrato="${r.id}">Extrato</button></div></div>`;
           }).join('')}</div>` : ''}
       </div>`;
@@ -648,6 +654,26 @@
       await db(supabaseClient.from('locacao_repasse').update({ repassado_em: hoje() }).eq('id', b.dataset.repassar), 'marcar o repasse');
       avisar('Repasse marcado como feito hoje.');
       recarregar();
+    }));
+    alvo.querySelectorAll('[data-pix-repasse]').forEach(b => b.addEventListener('click', async () => {
+      const r = D.repasses.find(x => x.id === b.dataset.pixRepasse);
+      const p = D.pessoa(r.pessoa_id);
+      if (!confirm(`Enviar Pix de ${brl(r.liquido)} para ${p.nome}?\n\nChave PIX: ${p.pix}\n\nO dinheiro sai da conta Asaas da Bless na hora. Confira a chave antes de confirmar.`)) return;
+      b.disabled = true; b.textContent = 'Enviando...';
+      try {
+        const res = await chamarAsaas('repassar', null, { repasse: r.id });
+        avisar(res.status === 'DONE' ? 'Pix enviado e repasse marcado como feito.'
+          : res.autorizado ? 'Pix enviado ao banco. O repasse fica feito sozinho quando o Asaas confirmar.'
+          : 'Pix criado, mas o Asaas pede autorização: aprove no app do Asaas.');
+      } catch (_) { /* aviso já mostrado */ }
+      finally { recarregar(); }
+    }));
+    alvo.querySelectorAll('[data-conferir-pix]').forEach(b => b.addEventListener('click', async () => {
+      b.disabled = true;
+      try { const res = await chamarAsaas('conferir_repasse', null, { repasse: b.dataset.conferirPix });
+        avisar(`Pix: ${PIX_SITU[res.status] || res.status}.`); }
+      catch (_) { /* aviso já mostrado */ }
+      finally { recarregar(); }
     }));
     alvo.querySelectorAll('[data-desrepassar]').forEach(b => b.addEventListener('click', async () => {
       await db(supabaseClient.from('locacao_repasse').update({ repassado_em: null }).eq('id', b.dataset.desrepassar), 'desfazer o repasse');
