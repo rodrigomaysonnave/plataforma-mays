@@ -2363,3 +2363,4 @@ span.rd-chip { cursor: default; }
 .sp-fluxo td.sp-dir, .sp-fluxo td.sp-acoes { padding-top: 15px; }
 .sp-fluxo th:nth-child(2) { width: 10%; }
 .sp-fluxo th:nth-child(6) { width: 17%; }
+.sp-fluxo input:disabled { opacity: .7; cursor: not-allowed; background: var(--superficie-2); }

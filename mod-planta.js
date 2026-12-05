@@ -276,6 +276,7 @@
       l.valor += falta / fator;
     }
   }
+  const entradaTravada = l => /^entrada/i.test(l.tipo) && P.tab !== 'Personalizado';
   const mesTxt = m => { const d = new Date(); d.setMonth(d.getMonth() + (+m || 0)); return +m === 0 ? 'assinatura' : d.toLocaleDateString('pt-BR', { month: '2-digit', year: 'numeric' }); };
 
   function pintar() {
@@ -320,7 +321,7 @@
       <div class="ficha-secao"><h3>Fluxo da proposta</h3>
         <div class="sp-linha sp-tabelas">${TABELAS.map(t => `<button class="sp-chip${P.tab === t.id ? ' on' : ''}" data-tab="${esc(t.id)}">${esc(t.id)}${t.desc ? ` <small>−${String(t.desc).replace('.', ',')}%</small>` : ''}</button>`).join('')}</div>
         ${P.tab === 'Personalizado' ? `<div class="sp-linha">
-          <label class="secao-meta">Entrada %</label><input type="number" class="sp-mini" data-pers="e" value="${P.pers.e}">
+          <label class="secao-meta">Entrada % (mín. 10)</label><input type="number" min="10" class="sp-mini" data-pers="e" value="${P.pers.e}">
           <label class="secao-meta">Mensais %</label><input type="number" class="sp-mini" data-pers="m" value="${P.pers.m}">
           <label class="secao-meta">Anuais %</label><input type="number" class="sp-mini" data-pers="a" value="${P.pers.a}">
           <span class="secao-meta">Saldo nas chaves ${Math.max(0, 100 - P.pers.e - P.pers.m - P.pers.a)}% · desconto ${descPers(P.pers).toFixed(2).replace('.', ',')}% (cada 10% antes das chaves acima de 30% = 1%)</span>
@@ -330,7 +331,7 @@
         ${P.fluxo.map((l, i) => `<tr>
           <td><input data-i="${i}" data-k="tipo" value="${esc(l.tipo)}"></td>
           <td><input data-i="${i}" data-k="qtd" type="number" value="${l.qtd}" class="sp-mini"></td>
-          <td><input data-i="${i}" data-k="valor" type="number" step="0.01" value="${l.valor.toFixed(2)}"></td>
+          <td><input data-i="${i}" data-k="valor" type="number" step="0.01" value="${l.valor.toFixed(2)}"${entradaTravada(l) ? ' disabled title="Na tabela pré-definida a entrada é o percentual da tabela"' : ''}></td>
           <td><input data-i="${i}" data-k="mes1" type="number" value="${l.mes1}" class="sp-mini"><small class="sp-data">${mesTxt(l.mes1)}</small></td>
           <td><input data-i="${i}" data-k="passo" type="number" value="${l.passo}" class="sp-mini"></td>
           <td class="sp-dir">${brl(l.qtd * l.valor)}</td>
@@ -362,6 +363,10 @@
       const idx = +i.dataset.i, l = P.fluxo[idx], k = i.dataset.k;
       if (k === 'qtd') { const sub = l.qtd * l.valor, q = Math.max(1, Math.round(+i.value) || 1); l.qtd = q; l.valor = sub / q; } // mesmo subtotal, só reparte
       else l[k] = k === 'tipo' ? i.value : (+i.value || (k === 'passo' ? 1 : 0));
+      if (k === 'valor' && /^entrada/i.test(l.tipo) && P.tab === 'Personalizado') {
+        const ent = P.fluxo.filter(x => /^entrada/i.test(x.tipo)).reduce((t, x) => t + x.qtd * x.valor, 0), min = valorLiquido() * 0.10;
+        if (ent < min - 0.005) { l.valor += (min - ent) / l.qtd; avisar('A entrada mínima é 10% do valor. Ajustei para o mínimo.'); }
+      }
       if (k !== 'tipo') rebalancear(idx);
       pintar();
     });
@@ -381,7 +386,7 @@
       P.vagasSel.push(id); P.fluxo = comVagas(P.fluxo); pintar(); };
     el.querySelectorAll('[data-vaga-del]').forEach(b => b.onclick = () => { P.vagasSel = P.vagasSel.filter(x => x !== b.dataset.vagaDel); P.fluxo = comVagas(P.fluxo); pintar(); });
     el.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { P.tab = b.dataset.tab; P.fluxo = comVagas(fluxoDe(u, P.tab, P.pers)); pintar(); });
-    el.querySelectorAll('[data-pers]').forEach(i => i.onchange = () => { P.pers[i.dataset.pers] = Math.max(0, +i.value || 0); P.fluxo = comVagas(fluxoDe(u, P.tab, P.pers)); pintar(); });
+    el.querySelectorAll('[data-pers]').forEach(i => i.onchange = () => { P.pers[i.dataset.pers] = Math.max(i.dataset.pers === 'e' ? 10 : 0, +i.value || 0); if (i.dataset.pers === 'e' && +i.value < 10) avisar('A entrada mínima é 10%.'); P.fluxo = comVagas(fluxoDe(u, P.tab, P.pers)); pintar(); });
     el.querySelector('#spSalvar').onclick = () => salvarProposta(true);
     el.querySelector('#spSoSalvar').onclick = () => salvarProposta(false);
   }
