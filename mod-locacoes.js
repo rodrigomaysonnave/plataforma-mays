@@ -103,11 +103,36 @@
   }
 
   // Destino de cada item da cobrança (migração 82): ajuste do proprietário
-  // entra na taxa e no repasse; reembolso vai ao proprietário sem taxa; conta (condomínio, IPTU) a imobiliária paga;
+  // entra na taxa e no repasse; reembolso (IPTU, por padrão) vai ao proprietário sem taxa; conta (condomínio) a imobiliária paga;
   // tarifa bancária fica com a imobiliária. Os dois últimos saem do repasse.
   const DESTINOS = [['proprietario', 'Vai para o proprietário (com taxa)'], ['reembolso', 'Vai para o proprietário (sem taxa)'],
                     ['conta', 'Imobiliária paga a conta'], ['imobiliaria', 'Fica com a imobiliária']];
   const destinoDe = i => i.destino || 'proprietario';
+  // IPTU: por padrão vai ao proprietário junto com o aluguel (sem taxa). Desmarcado,
+  // fica retido para a imobiliária pagar.
+  const ehIptu = d => /\biptu\b/i.test(d || '');
+  const caixaIptu = (marcado, extra = '') => `<label class="lo-iptu" style="display:inline-flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" style="width:auto;flex:none" ${marcado ? 'checked' : ''} ${extra}> IPTU vai no repasse com o aluguel</label>`;
+  // Nos formulários: descrição com IPTU troca a lista de destinos pela caixa.
+  function ligarIptu(desc, sel) {
+    if (!desc || !sel) return;
+    const original = sel.value;
+    let caixa = null;
+    const ajustar = () => {
+      if (ehIptu(desc.value) && !caixa) {
+        if (!['reembolso', 'conta'].includes(sel.value) || desc.value !== desc.defaultValue) sel.value = 'reembolso';
+        sel.insertAdjacentHTML('afterend', caixaIptu(sel.value === 'reembolso'));
+        caixa = sel.nextElementSibling;
+        caixa.querySelector('input').addEventListener('change', e => { sel.value = e.target.checked ? 'reembolso' : 'conta'; });
+        sel.style.display = 'none';
+      } else if (!ehIptu(desc.value) && caixa) {
+        caixa.remove(); caixa = null; sel.style.display = ''; sel.value = original;
+      } else if (caixa) {
+        sel.value = caixa.querySelector('input').checked ? 'reembolso' : 'conta';
+      }
+    };
+    desc.addEventListener('input', ajustar);
+    ajustar();
+  }
   const extrasDe = cb => (cb.itens || []).reduce((s, i) => s + Number(i.valor || 0), 0);
   const ajustesDe = cb => (cb.itens || []).filter(i => destinoDe(i) === 'proprietario').reduce((s, i) => s + Number(i.valor || 0), 0);
   const totalDe = cb => Number(cb.aluguel || 0) + extrasDe(cb);
@@ -522,6 +547,7 @@
         <button class="btn btn-primario lo-ed-salvar">Salvar</button>
         <button class="btn lo-ed-cancelar">Cancelar</button></div>`;
       li.querySelector('.lo-ed-cancelar').addEventListener('click', recarregar);
+      ligarIptu(li.querySelector('.lo-ed-desc'), li.querySelector('.lo-ed-dest'));
       li.querySelector('.lo-ed-salvar').addEventListener('click', async () => {
         const q = s => li.querySelector(s);
         const valor = num(q('.lo-ed-val').value);
@@ -551,6 +577,7 @@
         recarregar();
       });
     }));
+    alvo.querySelectorAll('.lo-avulso').forEach(box => ligarIptu(box.querySelector('.lo-av-desc'), box.querySelector('.lo-av-dest')));
     alvo.querySelectorAll('.lo-av-add').forEach(b => b.addEventListener('click', async () => {
       const cb = cobDe(b);
       const box = b.closest('.lo-avulso');
@@ -788,12 +815,13 @@
     document.getElementById('lcAluguel').addEventListener('input', desenharItens);
     document.getElementById('lcVoltar').addEventListener('click', () => { mesEscolhido = cb.vencimento.slice(0, 7); Plataforma.irPara('locacoes', 'mes'); });
     if (travada) return;
+    ligarIptu(document.getElementById('lcItDesc'), document.getElementById('lcItDest'));
     document.getElementById('lcItAdd').addEventListener('click', () => {
       const v = num(document.getElementById('lcItVal').value);
       if (v == null) return avisar('Informe o valor do ajuste.');
       const mot = document.getElementById('lcItMotivo').value.trim();
       itens.push({ descricao: document.getElementById('lcItDesc').value.trim() || 'Ajuste', valor: v, destino: document.getElementById('lcItDest').value, ...(mot ? { motivo: mot } : {}) });
-      document.getElementById('lcItDesc').value = ''; document.getElementById('lcItMotivo').value = ''; document.getElementById('lcItVal').value = '';
+      document.getElementById('lcItDesc').value = ''; document.getElementById('lcItDesc').dispatchEvent(new Event('input')); document.getElementById('lcItMotivo').value = ''; document.getElementById('lcItVal').value = '';
       desenharItens();
     });
     document.getElementById('lcSalvar').addEventListener('click', async () => {
@@ -1068,18 +1096,24 @@
     let fixos = [...(c.itens_fixos || [])];
     const desenharFixos = () => {
       g('lfFixos').innerHTML = fixos.length ? `<ul class="ini-lista lo-lista">${fixos.map((i, k) => `
-        <li><span class="ini-txt">${esc(i.descricao)}<div class="cad-end-sub">${esc(rot(DESTINOS, destinoDe(i)))}</div></span>
+        <li><span class="ini-txt">${esc(i.descricao)}<div class="cad-end-sub">${esc(rot(DESTINOS, destinoDe(i)))}</div>${ehIptu(i.descricao) ? caixaIptu(destinoDe(i) !== 'conta', `data-iptu-fixo="${k}"`) : ''}</span>
           <span class="ini-sub">${brl(i.valor)}</span>
           <button class="btn btn-mini btn-remover" data-tira-fixo="${k}">Tirar</button></li>`).join('')}</ul>
         <p class="campo-dica">Salve o contrato para valer nas próximas cobranças.</p>` : '<p class="ini-vazio">Só o aluguel.</p>';
+      document.querySelectorAll('[data-iptu-fixo]').forEach(cx => cx.addEventListener('change', () => {
+        const k = Number(cx.dataset.iptuFixo);
+        fixos[k] = { ...fixos[k], destino: cx.checked ? 'reembolso' : 'conta' };
+        desenharFixos();
+      }));
       document.querySelectorAll('[data-tira-fixo]').forEach(b => b.addEventListener('click', () => { fixos.splice(Number(b.dataset.tiraFixo), 1); desenharFixos(); }));
     };
     desenharFixos();
+    ligarIptu(g('lfFxDesc'), g('lfFxDest'));
     g('lfFxAdd').addEventListener('click', () => {
       const v = num(g('lfFxVal').value);
       if (v == null || !g('lfFxDesc').value.trim()) return avisar('Informe a descrição e o valor.');
       fixos.push({ descricao: g('lfFxDesc').value.trim(), valor: v, destino: g('lfFxDest').value });
-      g('lfFxDesc').value = ''; g('lfFxVal').value = '';
+      g('lfFxDesc').value = ''; g('lfFxDesc').dispatchEvent(new Event('input')); g('lfFxVal').value = '';
       desenharFixos();
     });
     g('lfVoltar').addEventListener('click', () => Plataforma.irPara('locacoes', 'contratos'));
