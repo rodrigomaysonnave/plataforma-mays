@@ -62,7 +62,7 @@ const Pendencias = (() => {
     { chave: 'repasses', ir: ['locacoes', 'painel'],
       rotulo: n => plural(n, 'Repasse ao proprietário a fazer', 'Repasses aos proprietários a fazer'),
       dica: 'Aluguel recebido, falta repassar',
-      consulta: () => contar('locacao_repasse').is('repassado_em', null) },
+      consulta: () => contar('locacao_repasse').is('repassado_em', null).gt('liquido', 0) },
 
     { chave: 'pagar', admin: true, ir: ['financeiro', 'pagar'],
       rotulo: n => plural(n, 'Conta a pagar vencida', 'Contas a pagar vencidas'),

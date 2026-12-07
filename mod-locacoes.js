@@ -206,7 +206,7 @@
     const ultimoDia = Math.max(0, ...ativos.map(c => Number(c.dia_vencimento || 0)));
     const faltaGerar = [d, mesQueVem].filter(m => ativos.length && !geradoMes(m)
       && (m !== d || Number(d.slice(8, 10)) <= ultimoDia));
-    const aRepassar = D.repasses.filter(r => !r.repassado_em);
+    const aRepassar = D.repasses.filter(r => !r.repassado_em && Number(r.liquido) > 0);
 
     // Linha do tempo dos próximos 90 dias.
     const limite = somaDias(d, 90);
@@ -407,7 +407,7 @@
       const emitida = !!cb.asaas_id;
       const editavel = !cb.pago_em && !cb.cancelada && !emitida;
       const atras = !cb.pago_em && !cb.cancelada && cb.vencimento < d;
-      const reps = D.repasses.filter(r => r.cobranca_id === cb.id);
+      const reps = D.repasses.filter(r => r.cobranca_id === cb.id && (Number(r.bruto) || Number(r.taxa)));
       const [asTxt, asCls] = ASAAS_SITU[cb.asaas_status] || [cb.asaas_status ? cb.asaas_status.toLowerCase() : '', 'cad-selo-autorizado'];
       const situ = cb.cancelada ? '<span class="cad-selo cad-selo-vazio">cancelada</span>'
         : cb.pago_em ? `<span class="cad-selo cad-selo-vitrine">recebido ${dataBr(cb.pago_em)}${cb.forma ? ' · ' + esc(cb.forma) : ''}</span>`
@@ -456,16 +456,17 @@
           <div class="lo-receber-alvo"></div>
         </div>
         ${emitida && !cb.pago_em ? `<p class="campo-dica lo-dica">Emitida em ${dataBr(cb.emitida_em)}. Quando o inquilino pagar, o Asaas avisa e a baixa, o repasse e a taxa entram sozinhos. Para mudar valores, cancele no Asaas e emita de novo.</p>` : ''}
-        ${cb.pago_em ? `<div class="lo-repasses">
+        ${cb.pago_em && (reps.length || itens.some(i => destinoDe(i) === 'conta')) ? `<div class="lo-repasses">
           ${itens.filter(i => destinoDe(i) === 'conta').map(i => `<p class="cad-end-sub">Conta a pagar com este recebimento: ${esc(i.descricao || 'Conta')} ${brl(i.valor)}</p>`).join('')}
           ${reps.map(r => {
             const p = D.pessoa(r.pessoa_id);
             return `<div class="lo-repasse-linha">
               <div class="cad-end-sub">Repasse a ${esc(p.nome || '')}${Number(r.percentual) !== 100 ? ` (${r.percentual}%)` : ''}:
                 ${brl(r.bruto)} recebido, menos ${brl(r.taxa)} de ${cb.intermediacao ? 'intermediação' : 'taxa'}${Number(r.despesas) ? ` e ${brl(r.despesas)} de despesas` : ''} =
-                <strong>${brl(r.liquido)}</strong>${p.pix ? ` · PIX ${esc(p.pix)}` : ' · <span class="ini-vencida">sem PIX cadastrado</span>'}</div>
+                <strong>${brl(r.liquido)}</strong>${!(Number(r.liquido) > 0) ? '' : p.pix ? ` · PIX ${esc(p.pix)}` : ' · <span class="ini-vencida">sem PIX cadastrado</span>'}</div>
               <div class="lo-acoes">
-                ${r.repassado_em ? `<span class="cad-selo cad-selo-vitrine">repassado ${dataBr(r.repassado_em)}</span>
+                ${!(Number(r.liquido) > 0) ? `<span class="cad-selo cad-selo-vazio">nada a repassar</span>`
+                  : r.repassado_em ? `<span class="cad-selo cad-selo-vitrine">repassado ${dataBr(r.repassado_em)}</span>
                   <button class="btn btn-mini" data-desrepassar="${r.id}">Desfazer</button>`
                   : r.asaas_transfer_id ? `<span class="cad-selo cad-selo-restrito">Pix ${esc(PIX_SITU[r.asaas_transfer_status] || r.asaas_transfer_status || 'enviado')}</span>
                   <button class="btn btn-mini" data-conferir-pix="${r.id}">Conferir Pix</button>`
@@ -674,6 +675,8 @@
     }));
 
     alvo.querySelectorAll('[data-desfazer]').forEach(b => b.addEventListener('click', async () => {
+      await db(supabaseClient.from('locacao_repasse').update({ repassado_em: null })
+        .eq('cobranca_id', b.dataset.desfazer).lte('liquido', 0), 'liberar o recebimento');
       await db(supabaseClient.rpc('locacao_desfazer_recebimento', { p_cobranca: b.dataset.desfazer }), 'desfazer o recebimento');
       avisar('Voltou para em aberto. Repasse e lançamento da taxa foram removidos.');
       recarregar();
