@@ -34,7 +34,7 @@
     busca: ['nome', 'endereco'],
     ordem: { campo: 'nome', asc: true },
     obrigatorios: ['nome'],
-    padrao: { ativo: true, favorito: false },
+    padrao: { ativo: true, favorito: false, na_planta: false },
     galeria: { tabela: 'empreendimento_foto', coluna: 'empreendimento_id', pasta: 'empreendimentos' },
     // Mesma lista de características do imóvel (piscina, portaria 24h...),
     // não uma paralela só pra condomínio — unidade que pertence a ele
@@ -69,6 +69,7 @@
       { campo: 'bairro_id', rotulo: 'Bairro', tipo: 'ref', ref: 'bairro', secao: 'Localização' },
       { campo: 'cidade_id', rotulo: 'Cidade', tipo: 'ref', ref: 'cidade', secao: 'Localização' },
       { campo: 'estado', rotulo: 'Estado', ph: 'RS', secao: 'Localização' },
+      { campo: 'na_planta', rotulo: 'Na planta ou em obra (menu Empreendimentos do site)', tipo: 'bool' },
       { campo: 'favorito', rotulo: 'Mostrar no menu do site', tipo: 'bool',
         dica: `Até ${MAX_FAVORITOS} de cada vez — é o que aparece na queda "Condomínios" pro visitante. Os demais ficam achável só pela busca de lá.` },
       { campo: 'ordem_favorito', rotulo: 'Posição no menu', tipo: 'numero',
