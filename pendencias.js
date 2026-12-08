@@ -7,12 +7,15 @@
 // duas superfícies leem dela. O que aparece no sino é exatamente o que
 // aparece no Início, nunca um número diferente do outro.
 //
-// Entra aqui só o que pede AÇÃO e some quando a ação é feita. Negócio
+// Entra aqui só o que pede AÇÃO e some quando a ação é feita, ou quando a
+// pessoa clica na notificação ou em "Limpar tudo" (migração 99). Limpar não
+// resolve nada nos módulos; só item NOVO volta a avisar. Negócio
 // parado fica fora de propósito: são dezenas, mudam devagar, e um sino que
 // nunca zera vira decoração que ninguém olha depois da primeira semana.
 // Esses continuam nos blocos do Início.
 //
-// Cada fonte é uma contagem (head: true, não traz linha nenhuma). O RLS
+// Cada fonte traz só o id e, quando o mesmo registro pode voltar a pedir
+// atenção (mensagem nova, prazo remarcado), a coluna `marca` que muda. O RLS
 // decide o que cada pessoa enxerga; as fontes marcadas `admin` nem são
 // consultadas para corretor, porque para ele dariam zero de qualquer jeito.
 // ══════════════════════════════════════════════════════════════════════
@@ -21,7 +24,7 @@ const Pendencias = (() => {
   'use strict';
   const { esc, irPara, hoje } = Plataforma;
 
-  const contar = tabela => supabaseClient.from(tabela).select('id', { count: 'exact', head: true });
+  const listar = (tabela, colunas = 'id') => supabaseClient.from(tabela).select(colunas);
   const plural = (n, um, varios) => n === 1 ? um : varios;
 
   // A ordem é a de prioridade: gente esperando resposta primeiro, dinheiro
@@ -30,69 +33,78 @@ const Pendencias = (() => {
     { chave: 'anuncios', admin: true, urgente: true, ir: ['anuncios'],
       rotulo: n => plural(n, 'Imóvel enviado por proprietário', 'Imóveis enviados por proprietários'),
       dica: 'Esperando a sua análise',
-      consulta: () => contar('anuncio_proprietario').eq('situacao', 'em_analise') },
+      marca: 'enviado_em',
+      consulta: () => listar('anuncio_proprietario', 'id,enviado_em').eq('situacao', 'em_analise') },
 
     // Migração 86. Com um pedido só, abre direto a ficha do imóvel.
     { chave: 'ajustes', admin: true, urgente: true,
       ir: p => p.n === 1 && p.primeiro ? ['imoveis', p.primeiro.imovel_id] : ['imoveis'],
       rotulo: n => plural(n, 'Proprietário pediu ajuste no anúncio', 'Proprietários pediram ajuste no anúncio'),
       dica: 'Corrija a ficha e envie de novo para ele aprovar',
-      consulta: () => supabaseClient.from('aprovacao_proprietario').select('imovel_id', { count: 'exact' })
-        .eq('situacao', 'ajuste').is('resolvido_em', null).limit(1) },
+      marca: 'respondido_em',
+      consulta: () => listar('aprovacao_proprietario', 'id,imovel_id,respondido_em')
+        .eq('situacao', 'ajuste').is('resolvido_em', null) },
 
     { chave: 'leads', urgente: true, ir: ['leads'],
       rotulo: n => plural(n, 'Lead do site sem resposta', 'Leads do site sem resposta'),
       dica: 'Quanto antes, maior a chance',
       // `excluido_em` é a lixeira da migração 39.
-      consulta: () => contar('lead_site').eq('atendido', false).is('excluido_em', null) },
+      consulta: () => listar('lead_site').eq('atendido', false).is('excluido_em', null) },
 
     { chave: 'conversas', urgente: true, ir: ['sdr', 'conversas'],
       rotulo: n => plural(n, 'Conversa no WhatsApp esperando você', 'Conversas no WhatsApp esperando você'),
       dica: 'A IA pediu ajuda ou ela está desligada',
       // Mesmo critério do filtro "Preciso responder" de mod-conversas.js.
-      consulta: () => contar('wa_conversa').eq('ativo', true)
+      marca: 'ultima_mensagem_em',
+      consulta: () => listar('wa_conversa', 'id,ultima_mensagem_em').eq('ativo', true)
         .or('precisa_humano.is.true,and(nao_lidas.gt.0,sdr_modo.neq.automatico)') },
 
     { chave: 'cobrancas', urgente: true, ir: ['locacoes', 'painel'],
       rotulo: n => plural(n, 'Aluguel atrasado', 'Aluguéis atrasados'),
       dica: 'Passou do vencimento sem pagamento',
-      consulta: () => contar('locacao_cobranca').not('cancelada', 'is', true)
+      marca: 'vencimento',
+      consulta: () => listar('locacao_cobranca', 'id,vencimento').not('cancelada', 'is', true)
         .is('pago_em', null).lt('vencimento', hoje()) },
 
     { chave: 'repasses', ir: ['locacoes', 'painel'],
       rotulo: n => plural(n, 'Repasse ao proprietário a fazer', 'Repasses aos proprietários a fazer'),
       dica: 'Aluguel recebido, falta repassar',
-      consulta: () => contar('locacao_repasse').is('repassado_em', null).gt('liquido', 0) },
+      consulta: () => listar('locacao_repasse').is('repassado_em', null).gt('liquido', 0) },
 
     { chave: 'pagar', admin: true, ir: ['financeiro', 'pagar'],
       rotulo: n => plural(n, 'Conta a pagar vencida', 'Contas a pagar vencidas'),
       dica: 'Financeiro',
-      consulta: () => contar('lancamento').neq('tipo', 'receita').is('pago_em', null).lt('vencimento', hoje()) },
+      marca: 'vencimento',
+      consulta: () => listar('lancamento', 'id,vencimento').neq('tipo', 'receita').is('pago_em', null).lt('vencimento', hoje()) },
 
     { chave: 'receber', admin: true, ir: ['financeiro', 'receber'],
       rotulo: n => plural(n, 'Valor a receber vencido', 'Valores a receber vencidos'),
       dica: 'Financeiro',
-      consulta: () => contar('lancamento').eq('tipo', 'receita').is('pago_em', null).lt('vencimento', hoje()) },
+      marca: 'vencimento',
+      consulta: () => listar('lancamento', 'id,vencimento').eq('tipo', 'receita').is('pago_em', null).lt('vencimento', hoje()) },
 
     { chave: 'tarefas', ir: ['inicio'],
       rotulo: n => plural(n, 'Tarefa vencida', 'Tarefas vencidas'),
       dica: 'Prazo já passou',
-      consulta: () => contar('tarefa').eq('feita', false).lt('prazo', hoje()) },
+      marca: 'prazo',
+      consulta: () => listar('tarefa', 'id,prazo').eq('feita', false).lt('prazo', hoje()) },
 
     { chave: 'posts_revisao', admin: true, ir: ['redes', 'calendario'],
       rotulo: n => plural(n, 'Post esperando aprovação', 'Posts esperando aprovação'),
       dica: 'Redes sociais',
-      consulta: () => contar('rede_post').eq('status', 'revisao') },
+      marca: 'updated_at',
+      consulta: () => listar('rede_post', 'id,updated_at').eq('status', 'revisao') },
 
     { chave: 'posts_falhou', ir: ['redes', 'calendario'],
       rotulo: n => plural(n, 'Post que não foi publicado', 'Posts que não foram publicados'),
       dica: 'Redes sociais',
-      consulta: () => contar('rede_post').eq('status', 'falhou') },
+      marca: 'updated_at',
+      consulta: () => listar('rede_post', 'id,updated_at').eq('status', 'falhou') },
 
     { chave: 'acessos', admin: true, ir: ['corretores', 'equipe'],
       rotulo: n => plural(n, 'Pedido de acesso para aprovar', 'Pedidos de acesso para aprovar'),
       dica: 'Equipe',
-      consulta: () => contar('perfil').eq('aprovado', false).eq('ativo', true) },
+      consulta: () => listar('perfil').eq('aprovado', false).eq('ativo', true) },
   ];
 
   // Início e sino pedem a lista quase ao mesmo tempo quando se entra no
@@ -101,21 +113,56 @@ const Pendencias = (() => {
   // quem pede costuma ter acabado de resolver alguma coisa.
   let emAndamento = null;
 
+  // O que foi limpo nesta aba, por pessoa: vale na hora, sem esperar a
+  // gravação no banco (o clique já troca de tela e reconta).
+  const limpasAqui = new Set();
+  const marcaDe = (chave, item) => `${Plataforma.perfil.id}|${chave}|${item}`;
+
+  async function lidas() {
+    try {
+      const { data, error } = await supabaseClient.from('pendencia_lida')
+        .select('chave,itens').eq('usuario_id', Plataforma.perfil.id);
+      if (error) console.warn('notificações lidas', error.message);
+      return new Map((data || []).map(l => [l.chave, new Set(l.itens)]));
+    } catch (e) { console.warn('notificações lidas', e); return new Map(); }
+  }
+
   async function buscar() {
     const perfil = Plataforma.perfil;
     if (!perfil) return [];
     const admin = perfil.papel === 'admin';
     const fontes = FONTES.filter(f => admin || !f.admin);
-    const contagens = await Promise.all(fontes.map(async f => {
+    const [guardadas, ...linhas] = await Promise.all([lidas(), ...fontes.map(async f => {
       try {
-        const { count, data, error } = await f.consulta();
+        const { data, error } = await f.consulta();
         // Uma fonte que falha (rede, tabela sem acesso) some da lista em vez
         // de derrubar as outras.
-        if (error) { console.warn('pendência', f.chave, error.message); return { n: 0 }; }
-        return { n: count || 0, primeiro: data && data[0] };
-      } catch (e) { console.warn('pendência', f.chave, e); return { n: 0 }; }
-    }));
-    return fontes.map((f, i) => ({ ...f, ...contagens[i] })).filter(p => p.n > 0);
+        if (error) { console.warn('pendência', f.chave, error.message); return []; }
+        return data || [];
+      } catch (e) { console.warn('pendência', f.chave, e); return []; }
+    })]);
+    return fontes.map((f, i) => {
+      const todos = linhas[i].map(r => ({ ...r, item: f.marca ? `${r.id}:${r[f.marca]}` : String(r.id) }));
+      const novos = todos.filter(r => !(guardadas.get(f.chave) || new Set()).has(r.item)
+        && !limpasAqui.has(marcaDe(f.chave, r.item)));
+      return { ...f, n: novos.length, primeiro: novos[0], itens: todos.map(r => r.item) };
+    }).filter(p => p.n > 0);
+  }
+
+  // Marca como vistas as notificações recebidas (uma ou todas).
+  async function limpar(lista) {
+    if (!lista.length) return;
+    lista.forEach(p => p.itens.forEach(item => limpasAqui.add(marcaDe(p.chave, item))));
+    const { error } = await supabaseClient.from('pendencia_lida').upsert(lista.map(p => ({
+      usuario_id: Plataforma.perfil.id, chave: p.chave, itens: p.itens, atualizado_em: new Date().toISOString(),
+    })), { onConflict: 'usuario_id,chave' });
+    if (error) console.warn('limpar notificações', error.message);
+  }
+
+  async function limparTudo(lista) {
+    pintarSino([]);
+    if (blocoAlvo && blocoAlvo.isConnected) pintarInicio(blocoAlvo, []);
+    await limpar(lista);
   }
 
   function carregar() {
@@ -138,6 +185,7 @@ const Pendencias = (() => {
     caixa.querySelectorAll('[data-pend]').forEach(b => b.addEventListener('click', () => {
       const p = lista[Number(b.dataset.pend)];
       if (depois) depois();
+      limpar([p]).then(atualizarSino);
       const [modulo, arg] = typeof p.ir === 'function' ? p.ir(p) : p.ir;
       irPara(modulo, arg);
     }));
@@ -148,16 +196,26 @@ const Pendencias = (() => {
     let lista;
     try { lista = await carregar(); }
     catch (e) { alvo.innerHTML = ''; return; }
+    blocoAlvo = alvo;
+    pintarInicio(alvo, lista);
+    pintarSino(lista);
+  }
+
+  let blocoAlvo = null;
+
+  function pintarInicio(alvo, lista) {
     const n = total(lista);
     alvo.innerHTML = lista.length ? `
       <section class="pend-inicio">
-        <h3>Precisa de você agora<span class="pend-total">${n}</span></h3>
+        <h3>Precisa de você agora<span class="pend-total">${n}</span>
+          <button type="button" class="pend-limpar">Limpar tudo</button></h3>
         <div class="pend-grade">${lista.map((p, i) => itemHtml(p, i, 'pend-cartao')).join('')}</div>
       </section>` : `
       <div class="pend-inicio pend-em-dia"><span class="pend-ok" aria-hidden="true">✓</span>
-        Nada esperando você no sistema agora.</div>`;
+        Nenhuma notificação nova.</div>`;
     ligarItens(alvo, lista);
-    pintarSino(lista);
+    const botao = alvo.querySelector('.pend-limpar');
+    if (botao) botao.addEventListener('click', () => limparTudo(lista));
   }
 
   // ── Sino ──────────────────────────────────────────────────────────
@@ -186,12 +244,16 @@ const Pendencias = (() => {
 
   function desenharPainel(lista) {
     painel.innerHTML = `
-      <div class="sino-cab">Pendências${lista.length ? `<span class="pend-total">${total(lista)}</span>` : ''}</div>
+      <div class="sino-cab">Pendências${lista.length ? `<span class="pend-total">${total(lista)}</span>
+        <button type="button" class="pend-limpar">Limpar tudo</button>` : ''}</div>
       ${lista.length
         ? `<div class="sino-lista">${lista.map((p, i) => itemHtml(p, i, 'sino-item')).join('')}</div>`
-        : '<p class="sino-vazio"><span class="pend-ok" aria-hidden="true">✓</span> Tudo em dia. Nada esperando você.</p>'}
+        : '<p class="sino-vazio"><span class="pend-ok" aria-hidden="true">✓</span> Nenhuma notificação nova.</p>'}
       <button type="button" class="sino-ver">Abrir o Início</button>`;
     ligarItens(painel, lista, fecharPainel);
+    const botao = painel.querySelector('.pend-limpar');
+    // stopPropagation: o painel se redesenha e o clique "de fora" o fecharia.
+    if (botao) botao.addEventListener('click', e => { e.stopPropagation(); limparTudo(lista); });
     painel.querySelector('.sino-ver').addEventListener('click', () => { fecharPainel(); irPara('inicio'); });
   }
 
