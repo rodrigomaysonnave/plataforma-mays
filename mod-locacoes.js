@@ -427,7 +427,7 @@
         <ul class="ini-lista lo-lista lo-itens">
           ${cb.tipo !== 'aluguel' && !Number(cb.aluguel) ? '' : `<li><span class="ini-txt">Aluguel<div class="cad-end-sub">fixo · vai para o proprietário (com taxa)</div></span>
             <span class="ini-sub">${brl(cb.aluguel)}</span></li>`}
-          ${itens.map((i, k) => `<li><span class="ini-txt">${esc(i.descricao || 'Ajuste')}<div class="cad-end-sub">${origem(i, c)} · ${esc(rot(DESTINOS, destinoDe(i)).toLowerCase())}</div>${i.motivo ? `<div class="cad-end-sub lo-motivo">Motivo: ${esc(i.motivo)}</div>` : ''}</span>
+          ${itens.map((i, k) => `<li><span class="ini-txt">${esc(i.descricao || 'Ajuste')}<div class="cad-end-sub">${origem(i, c)} · ${destinoDe(i) === 'imobiliaria' && /\btarifa\b/i.test(i.descricao || '') ? 'tarifa do Asaas' : esc(rot(DESTINOS, destinoDe(i)).toLowerCase())}</div>${i.motivo ? `<div class="cad-end-sub lo-motivo">Motivo: ${esc(i.motivo)}</div>` : ''}</span>
             <span class="ini-sub">${brl(i.valor)}</span>
             ${editavel ? `<button class="btn btn-mini" data-edita-item="${k}">Alterar</button><button class="btn btn-mini btn-remover" data-tira-item="${k}">Tirar</button>` : ''}</li>`).join('')}
         </ul>
@@ -494,7 +494,7 @@
         : `<div class="vazio"><div class="vazio-ico">◎</div><h3>Nenhuma cobrança neste mês</h3>
             <p>Use "Gerar cobranças do mês": cada contrato ativo ganha a sua, já com os lançamentos fixos.</p></div>`}
       <p class="rel-nota">Fixo vem do contrato (Contratos, "Cobrado todo mês"). Avulso é o que você lança aqui.
-        Multa e juros entram no repasse do proprietário; a taxa vai sozinha para o Financeiro.</p>`;
+        Multa e juros entram no repasse do proprietário; a taxa e o que fica com a imobiliária vão sozinhos para o Financeiro (a tarifa bancária é do Asaas e não entra).</p>`;
 
     const cobDe = el => D.cobrancas.find(x => x.id === el.closest('[data-cob]').dataset.cob);
     const salvarItens = async (cb, itens) =>
@@ -669,7 +669,7 @@
           p_forma: cb.asaas_id ? 'Por fora do Asaas' : 'PIX' }), 'confirmar o recebimento');
         // Emitida no Asaas e paga por fora: baixa lá também, para parar os lembretes.
         if (cb.asaas_id) { try { await chamarAsaas('pago_fora', cb.id, { data: q('.lo-dt').value }); } catch (_) { /* aviso já mostrado */ } }
-        avisar('Recebido. Repasse calculado e taxa lançada no Financeiro.');
+        avisar('Recebido. Repasse calculado e receita da imobiliária lançada no Financeiro.');
         recarregar();
       });
     }));
@@ -678,7 +678,7 @@
       await db(supabaseClient.from('locacao_repasse').update({ repassado_em: null })
         .eq('cobranca_id', b.dataset.desfazer).lte('liquido', 0), 'liberar o recebimento');
       await db(supabaseClient.rpc('locacao_desfazer_recebimento', { p_cobranca: b.dataset.desfazer }), 'desfazer o recebimento');
-      avisar('Voltou para em aberto. Repasse e lançamento da taxa foram removidos.');
+      avisar('Voltou para em aberto. Repasse e lançamentos no Financeiro foram removidos.');
       recarregar();
     }));
     alvo.querySelectorAll('[data-repassar]').forEach(b => b.addEventListener('click', async () => {
