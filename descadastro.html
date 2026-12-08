@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Parar de receber · Maysonnave Imóveis</title>
+<!-- Aberta pelo "Não quero mais receber" dos e-mails de campanha (migração 100).
+     Pede um clique: antivírus abre links sozinho e não pode tirar ninguém da lista. -->
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #FAF8F5; color: #241C14; font: 16px/1.6 -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif; }
+  header { background: #241C14; color: #D9C7B2; padding: 14px 16px; text-align: center; font-size: 12px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
+  main { max-width: 460px; margin: 0 auto; padding: 48px 20px; text-align: center; }
+  h1 { font-family: Georgia, serif; font-weight: 400; font-size: 28px; line-height: 1.25; margin-bottom: 12px; }
+  p { color: #5C4E42; }
+  button { margin-top: 24px; font: inherit; font-weight: 700; background: #7D5F41; color: #fff; border: 0; border-radius: 8px; padding: 14px 28px; cursor: pointer; }
+  button:disabled { opacity: .5; }
+</style>
+</head>
+<body>
+<header>Maysonnave Imóveis</header>
+<main>
+  <h1 id="titulo">Parar de receber nossos e-mails?</h1>
+  <p id="texto">Um clique e seu endereço sai da lista.</p>
+  <button id="sair">Confirmar</button>
+</main>
+<script>
+  const token = new URLSearchParams(location.search).get('t') || '';
+  const botao = document.getElementById('sair');
+  const mostrar = (t, p) => {
+    document.getElementById('titulo').textContent = t;
+    document.getElementById('texto').textContent = p;
+  };
+  if (!token) { botao.remove(); mostrar('Link incompleto', 'Abra de novo pelo link do e-mail, ou responda o e-mail pedindo para sair.'); }
+  botao.onclick = async () => {
+    botao.disabled = true;
+    try {
+      const r = await fetch('https://gwhwesvmqvxakvjtsrdn.supabase.co/functions/v1/email-rastreio?s=' + encodeURIComponent(token), { method: 'POST' });
+      if (!r.ok) throw new Error(r.status);
+      botao.remove();
+      mostrar('Pronto', 'Você não vai mais receber esses e-mails.');
+    } catch (e) {
+      botao.disabled = false;
+      mostrar('Não deu certo', 'Tente de novo, ou responda o e-mail pedindo para sair.');
+    }
+  };
+</script>
+</body>
+</html>

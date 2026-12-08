@@ -175,7 +175,8 @@
         <div class="secao-acoes">
           <div class="cp-abas">${abas.map(([k, r]) =>
             `<button class="cp-aba${filtro === k ? ' ativo' : ''}" data-filtro="${k}">${r}</button>`).join('')}</div>
-          ${admin ? '<button class="btn btn-primario" id="cpNova">Nova campanha</button>' : ''}
+          ${admin ? `<button class="btn" id="cpEmails">E-mails automáticos</button>
+          <button class="btn btn-primario" id="cpNova">Nova campanha</button>` : ''}
         </div>
       </div>
 
@@ -210,6 +211,8 @@
     alvoEl.querySelectorAll('[data-filtro]').forEach(b => b.addEventListener('click', () => {
       filtro = b.dataset.filtro; renderLista();
     }));
+    const emails = document.getElementById('cpEmails');
+    if (emails) emails.addEventListener('click', () => ModEmail.montar(alvoEl, renderLista));
     const nova = document.getElementById('cpNova');
     if (nova) nova.addEventListener('click', () => renderFormulario('novo'));
 
