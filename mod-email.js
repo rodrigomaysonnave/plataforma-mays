@@ -398,6 +398,7 @@ const ModEmail = (() => {
             ${p.clicado_em ? `<span class="em-selo em-selo-clicou">Clicou ${quando(p.clicado_em)}</span>` : ''}
             ${!p.clicado_em && p.aberto_em ? `<span class="em-selo">Abriu ${quando(p.aberto_em)}</span>` : ''}
             <span class="em-selo em-selo-${p.status}" title="${esc(p.erro || '')}">${STATUS[p.status]}</span>
+            <button class="btn btn-mini" data-tirar="${esc(p.email)}" title="Nunca mais enviar para este endereço">Tirar da lista</button>
           </div>
         </div>`).join('') + (vistos.length > 300 ? `<p class="campo-dica">Mostrando 300 de ${vistos.length}. A planilha tem todos.</p>` : '')
         : '<div class="vazio"><p>Ninguém aqui ainda.</p></div>'}</div>`;
@@ -418,6 +419,17 @@ const ModEmail = (() => {
       XLSX.utils.book_append_sheet(livro, folha, 'Envio');
       XLSX.writeFile(livro, d.nome.replace(/[^\p{L}\p{N} _-]/gu, '').trim() + '.xlsx');
     };
+    // Para quem respondeu o e-mail pedindo para sair: vale para todos os envios.
+    alvo.querySelectorAll('[data-tirar]').forEach(b => b.onclick = async () => {
+      const email = b.dataset.tirar;
+      if (!confirm(`Nunca mais enviar para ${email}?`)) return;
+      await db(supabaseClient.from('email_descadastro')
+        .upsert({ email }, { onConflict: 'email', ignoreDuplicates: true }), 'tirar da lista');
+      await db(supabaseClient.from('email_destinatario').update({ status: 'saiu' })
+        .eq('email', email).eq('status', 'fila'), 'tirar da fila');
+      avisar('Tirado da lista.');
+      telaAcompanhar(id);
+    });
     alvo.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { filtro = b.dataset.f; telaAcompanhar(id); });
 
     // Com envio rodando, os números se atualizam sozinhos enquanto a tela
