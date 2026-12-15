@@ -101,6 +101,11 @@
   let filtroCorretor = 'todos';
   // Mesma lógica: fica marcado até trocar de aba de propósito.
   let mostrarDesativados = false;
+  // Busca por nome/telefone/e-mail e filtro por campanha da Meta. Também
+  // persistem entre recarregamentos. 'todas' | '__sem' | nome da campanha.
+  let busca = '';
+  let filtroCampanha = 'todas';
+  const norm = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
   const dataHora = iso => new Date(iso).toLocaleString('pt-BR',
     { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
@@ -127,6 +132,10 @@
   // confunde e expõe nome de colega à toa.
   const souAdmin = () => Plataforma.perfil && Plataforma.perfil.papel === 'admin';
 
+  // Nome da campanha do Meta Ads (vem da Graph API e já é gravado pelas
+  // funções webhook-meta-leads e puxar-leads-meta). Lead do site não tem.
+  const campanhaDe = l => l.meta_campanha || null;
+
   async function montar(alvo) {
     alvoEl = alvo;
     const [dadosLeads, imoveis, equipe] = await Promise.all([
@@ -151,9 +160,25 @@
 
   function renderizar() {
     const alvo = alvoEl;
-    const filtrados = filtroCorretor === 'todos' ? leads
+    const porCorretor = filtroCorretor === 'todos' ? leads
       : filtroCorretor === 'balcao' ? leads.filter(l => !l.corretor_id)
       : leads.filter(l => l.corretor_id === filtroCorretor);
+
+    // As opções de campanha saem do que existe de verdade nos leads desta aba.
+    const contaCampanha = new Map();
+    porCorretor.forEach(l => {
+      const c = campanhaDe(l) || '__sem';
+      contaCampanha.set(c, (contaCampanha.get(c) || 0) + 1);
+    });
+    if (filtroCampanha !== 'todas' && !contaCampanha.has(filtroCampanha)) filtroCampanha = 'todas';
+    const termo = norm(busca).trim();
+    const filtrados = porCorretor
+      .filter(l => filtroCampanha === 'todas' || (campanhaDe(l) || '__sem') === filtroCampanha)
+      .filter(l => !termo || norm(l.nome).includes(termo)
+        || norm(l.telefone).includes(termo) || norm(l.email).includes(termo)
+        || norm(l.meta_campanha).includes(termo) || norm(l.meta_form).includes(termo));
+    const campanhasOrdenadas = [...contaCampanha.entries()]
+      .filter(([k]) => k !== '__sem').sort((a, b) => b[1] - a[1]);
 
     const desativadosCount = filtrados.filter(l => ETAPAS_DESATIVADAS.has(l.classificacao)).length;
     const visiveis = mostrarDesativados
@@ -171,7 +196,8 @@
         <td class="cad-num">${esc(dataHora(l.created_at))}</td>
         <td><div class="cad-end-rua">${esc(l.nome)}</div>
             <div class="cad-end-sub">${esc(l.telefone)}${l.email ? ' · ' + esc(l.email) : ''}</div></td>
-        <td>${esc(origemDe(l))}</td>
+        <td>${esc(origemDe(l))}${campanhaDe(l)
+          ? `<div class="cad-end-sub" title="Campanha no Meta Ads">${esc(campanhaDe(l))}</div>` : ''}</td>
         <td>${l.classificacao
           ? `<span class="lead-etapa-selo" style="--c:${COR_ETAPA[l.classificacao]}">${esc(ETAPAS[l.classificacao])}</span>`
           : '<span class="cad-vazio">sem etapa</span>'}</td>
@@ -223,7 +249,17 @@
         </div>` : ''}
       </div>
 
-      <div class="secao-acoes" style="margin-bottom:14px">
+      <div class="secao-acoes" style="margin-bottom:14px;flex-wrap:wrap;gap:10px">
+        <input type="search" id="leadBusca" value="${esc(busca)}" placeholder="Buscar lead ou campanha (nome, telefone, e-mail)"
+               aria-label="Buscar lead" autocomplete="off"
+               style="min-width:320px;padding:8px 12px;border:1px solid var(--borda,#ccc);border-radius:8px;font:inherit">
+        <select id="leadCampanha" aria-label="Filtrar por campanha"
+                style="max-width:360px;padding:8px 12px;border:1px solid var(--borda,#ccc);border-radius:8px;font:inherit">
+          <option value="todas">Todas as campanhas</option>
+          ${campanhasOrdenadas.map(([k, n]) =>
+            `<option value="${esc(k)}"${filtroCampanha === k ? ' selected' : ''}>${esc(k)} (${n})</option>`).join('')}
+          ${contaCampanha.has('__sem') ? `<option value="__sem"${filtroCampanha === '__sem' ? ' selected' : ''}>Sem campanha (${contaCampanha.get('__sem')})</option>` : ''}
+        </select>
         <div class="cp-abas">
           <button class="cp-aba${!mostrarDesativados ? ' ativo' : ''}" data-filtro-etapa="ativos">Em atendimento</button>
           <button class="cp-aba${mostrarDesativados ? ' ativo' : ''}" data-filtro-etapa="desativados">Desativados<span class="ini-conta">${desativadosCount}</span></button>
@@ -243,6 +279,20 @@
       filtroCorretor = b.dataset.filtroCorretor;
       renderizar();
     }));
+
+    const campoBusca = alvo.querySelector('#leadBusca');
+    campoBusca.addEventListener('input', () => {
+      busca = campoBusca.value;
+      const pos = campoBusca.selectionStart;
+      renderizar();
+      // A tela inteira é redesenhada; devolve o foco pra continuar digitando.
+      const novo = alvo.querySelector('#leadBusca');
+      novo.focus(); novo.setSelectionRange(pos, pos);
+    });
+    alvo.querySelector('#leadCampanha').addEventListener('change', e => {
+      filtroCampanha = e.target.value;
+      renderizar();
+    });
 
     alvo.querySelectorAll('[data-filtro-etapa]').forEach(b => b.addEventListener('click', () => {
       mostrarDesativados = b.dataset.filtroEtapa === 'desativados';
@@ -348,6 +398,8 @@
           ${l.email ? `<div class="lead-modal-linha"><b>E-mail</b><span><a href="mailto:${esc(l.email)}">${esc(l.email)}</a></span></div>` : ''}
           ${linkImovel ? `<div class="lead-modal-linha"><b>Imóvel</b><span>${linkImovel}</span></div>` : ''}
           <div class="lead-modal-linha"><b>Origem</b><span>${esc(origemDe(l))}</span></div>
+          ${campanhaDe(l) ? `<div class="lead-modal-linha"><b>Campanha</b><span>${esc(campanhaDe(l))}</span></div>` : ''}
+          ${l.meta_form ? `<div class="lead-modal-linha"><b>Formulário</b><span>${esc(l.meta_form)}</span></div>` : ''}
         </div>
 
         <div class="lead-modal-msg">
