@@ -26,7 +26,7 @@
   // "Voltar à lista" redesenhava tudo do zero e obrigava a filtrar de novo.
   // Vendido sai da lista por padrão: é histórico, não estoque. Continua a
   // um clique no seletor de situação ("Vendido" ou "Toda situação").
-  const filtros = { imBusca: '', imFinalidade: '', imTipo: '', imStatus: 'sem_vendidos' };
+  const filtros = { imBusca: '', imFinalidade: '', imTipo: '', imCidade: '', imStatus: 'sem_vendidos' };
   let rolagemLista = 0;
 
   const FINALIDADES = [['venda','Venda'],['aluguel','Aluguel'],['venda_aluguel','Venda e aluguel']];
@@ -128,6 +128,7 @@
   function linha(im) {
     const t = apoio.tipos.find(x => x.id === im.tipo_imovel_id);
     const b = apoio.bairros.find(x => x.id === im.bairro_id);
+    const cid = apoio.cidades.find(x => x.id === im.cidade_id);
     const det = [
       im.dormitorios ? `${im.dormitorios} dorm` : null,
       im.suites      ? `${im.suites} suíte${im.suites>1?'s':''}` : null,
@@ -152,7 +153,7 @@
         <td>${esc(t ? t.nome : '—')}</td>
         <td class="cad-end">
           <div class="cad-end-rua">${esc(im.titulo || im.endereco || 'sem título')}</div>
-          <div class="cad-end-sub">${esc(b ? b.nome : '—')}${im.endereco && im.titulo ? ' · ' + esc(im.endereco) : ''}</div>
+          <div class="cad-end-sub">${esc(b ? b.nome : '—')}${cid ? ' · ' + esc(cid.nome) : ''}${im.endereco && im.titulo ? ' · ' + esc(im.endereco) : ''}</div>
         </td>
         <td class="cad-num">${areas || '—'}</td>
         <td class="cad-num">${det || '—'}</td>
@@ -167,13 +168,16 @@
     const fin = document.getElementById('imFinalidade')?.value || '';
     const tp  = document.getElementById('imTipo')?.value || '';
     const st  = document.getElementById('imStatus')?.value || '';
+    const cd  = document.getElementById('imCidade')?.value || '';
     return lista.filter(im => {
       if (fin && im.finalidade !== fin) return false;
       if (tp  && im.tipo_imovel_id !== tp) return false;
+      if (cd  && im.cidade_id !== cd) return false;
       if (st === 'sem_vendidos' ? im.status === 'vendido' : st && im.status !== st) return false;
       if (q) {
         const b = apoio.bairros.find(x => x.id === im.bairro_id);
-        const alvo = [im.codigo, im.titulo, im.endereco, b && b.nome].filter(Boolean).join(' ').toLowerCase();
+        const c = apoio.cidades.find(x => x.id === im.cidade_id);
+        const alvo = [im.codigo, im.titulo, im.endereco, b && b.nome, c && c.nome].filter(Boolean).join(' ').toLowerCase();
         if (!alvo.includes(q)) return false;
       }
       return true;
@@ -236,11 +240,13 @@
           <div><h2>Imóveis</h2><div class="secao-meta" id="imMeta">Carregando…</div></div>
         </div>
         <div class="secao-acoes">
-          <input type="search" id="imBusca" placeholder="Código, título, endereço, bairro…">
+          <input type="search" id="imBusca" placeholder="Código, título, endereço, bairro, cidade…">
           <select id="imFinalidade"><option value="">Toda finalidade</option>
             ${FINALIDADES.map(([v,r]) => `<option value="${v}">${r}</option>`).join('')}</select>
           <select id="imTipo"><option value="">Todo tipo</option>
             ${apoio.tipos.map(t => `<option value="${t.id}">${esc(t.nome)}</option>`).join('')}</select>
+          <select id="imCidade"><option value="">Toda cidade</option>
+            ${apoio.cidades.map(c => `<option value="${c.id}">${esc(c.nome)}</option>`).join('')}</select>
           <select id="imStatus"><option value="sem_vendidos">Sem vendidos</option>
             <option value="">Toda situação</option>
             ${STATUS.map(([v,r]) => `<option value="${v}">${r}</option>`).join('')}</select>
