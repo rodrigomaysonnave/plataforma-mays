@@ -233,6 +233,9 @@
   // `voltando`: vem da ficha, então devolve também o ponto da rolagem.
   async function montarLista(voltando) {
     await carregarApoio();
+    // No filtro entram só as cidades que têm imóvel no catálogo.
+    const usadas = new Set((await db(supabaseClient.from('imovel').select('cidade_id'), 'carregar cidades dos imóveis'))
+      .map(im => im.cidade_id));
     alvoEl.innerHTML = `
       <div class="secao-topo">
         <div class="secao-titulo">
@@ -246,7 +249,7 @@
           <select id="imTipo"><option value="">Todo tipo</option>
             ${apoio.tipos.map(t => `<option value="${t.id}">${esc(t.nome)}</option>`).join('')}</select>
           <select id="imCidade"><option value="">Toda cidade</option>
-            ${apoio.cidades.map(c => `<option value="${c.id}">${esc(c.nome)}</option>`).join('')}</select>
+            ${apoio.cidades.filter(c => usadas.has(c.id)).map(c => `<option value="${c.id}">${esc(c.nome)}</option>`).join('')}</select>
           <select id="imStatus"><option value="sem_vendidos">Sem vendidos</option>
             <option value="">Toda situação</option>
             ${STATUS.map(([v,r]) => `<option value="${v}">${r}</option>`).join('')}</select>

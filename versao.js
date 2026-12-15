@@ -28,7 +28,7 @@
   'use strict';
 
   // Sobe junto com a tag. Ver o cabeçalho acima pra regra de quando muda.
-  const VERSAO = '1.43.3';
+  const VERSAO = '1.43.4';
 
   const doisDigitos = n => String(n).padStart(2, '0');
 
