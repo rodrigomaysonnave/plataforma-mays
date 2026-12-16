@@ -385,18 +385,48 @@
         return `<div class="acao-item${aberta ? '' : ' acao-feita'}">
           <div class="acao-quando">${esc(quandoCurto(c.inicio))}</div>
           <div class="acao-texto">${selo}<span class="acao-tipo">${esc(ROTULO_TIPO[c.tipo] || 'Ação')}</span> ${esc(c.titulo)}</div>
-          ${aberta ? `<button class="btn btn-mini" type="button" data-feita="${c.id}">Feita</button>` : ''}
+          ${aberta ? `<div class="acao-feita-menu">
+            <button class="btn btn-mini" type="button" data-feita="${c.id}" aria-expanded="false">Feita</button>
+            <div class="acao-feita-opcoes" hidden>
+              <span class="acao-feita-pergunta">Feita?</span>
+              <button class="btn btn-mini btn-primario" type="button" data-resposta="sim">Sim</button>
+              <button class="btn btn-mini" type="button" data-resposta="nao">Não</button>
+            </div>
+          </div>` : ''}
         </div>`;
       };
       caixa.innerHTML = pend.map(linha).join('') +
         (hist.length ? `<div class="acoes-hist-titulo">Histórico</div>` + hist.map(linha).join('') : '');
-      caixa.querySelectorAll('[data-feita]').forEach(b => b.addEventListener('click', async () => {
-        b.disabled = true;
-        await db(supabaseClient.from('compromisso')
-          .update({ situacao: 'realizado' }).eq('id', b.dataset.feita), 'marcar como feita');
-        avisar('Ação feita.');
-        await desenharAcoes();
-      }));
+
+      // "Feita" abre a pergunta em vez de gravar direto: Sim marca como
+      // realizada, Não registra que não aconteceu (vai para o histórico como
+      // cancelada). Só um menu aberto por vez.
+      const fecharMenus = () => caixa.querySelectorAll('.acao-feita-menu').forEach(m => {
+        m.querySelector('.acao-feita-opcoes').hidden = true;
+        m.querySelector('[data-feita]').hidden = false;
+        m.querySelector('[data-feita]').setAttribute('aria-expanded', 'false');
+      });
+      caixa.querySelectorAll('.acao-feita-menu').forEach(menu => {
+        const abrir = menu.querySelector('[data-feita]');
+        const opcoes = menu.querySelector('.acao-feita-opcoes');
+        abrir.addEventListener('click', () => {
+          fecharMenus();
+          abrir.hidden = true;
+          abrir.setAttribute('aria-expanded', 'true');
+          opcoes.hidden = false;
+          opcoes.querySelector('[data-resposta="sim"]').focus();
+        });
+        opcoes.querySelectorAll('[data-resposta]').forEach(b => b.addEventListener('click', async () => {
+          opcoes.querySelectorAll('button').forEach(x => { x.disabled = true; });
+          const sim = b.dataset.resposta === 'sim';
+          await db(supabaseClient.from('compromisso')
+            .update({ situacao: sim ? 'realizado' : 'cancelado' }).eq('id', abrir.dataset.feita),
+            sim ? 'marcar como feita' : 'marcar como não feita');
+          avisar(sim ? 'Ação feita.' : 'Ação registrada como não feita.');
+          await desenharAcoes();
+        }));
+        opcoes.addEventListener('keydown', e => { if (e.key === 'Escape') { fecharMenus(); abrir.focus(); } });
+      });
     }
     desenharAcoes();
 

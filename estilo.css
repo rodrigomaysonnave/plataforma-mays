@@ -2096,12 +2096,15 @@ span.rd-chip { cursor: default; }
 .acao-tipo { color: var(--texto-fraco); margin-right: 4px; }
 .acao-feita { opacity: .6; }
 .acao-grade { grid-template-columns: 1fr 1fr; }
+.acao-feita-menu { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.acao-feita-opcoes { display: flex; align-items: center; gap: 6px; }
+.acao-feita-pergunta { font-size: 12.5px; font-weight: 600; color: var(--texto-fraco); }
 .acoes-hist-titulo { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--texto-fraco); margin: 8px 0 0; }
 @media (max-width: 620px) {
   .acao-item { flex-wrap: wrap; gap: 6px 10px; }
   .acao-quando { min-width: 0; }
   .acao-texto { flex-basis: 100%; order: 3; }
-  .acao-item .btn { margin-left: auto; }
+  .acao-item > .btn, .acao-feita-menu { margin-left: auto; }
   .acao-grade { grid-template-columns: 1fr; }
 }
 
