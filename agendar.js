@@ -140,14 +140,13 @@
 
     const [imoveis, empreendimentos] = await Promise.all(
       [Crud.listaApoio('imovel'), Crud.listaApoio('empreendimento')]);
-    // Uma lista só para a busca: o corretor digita o que lembra e a plataforma
-    // diz se é empreendimento ou imóvel.
-    const alvos = [
-      ...empreendimentos.map(o => ({ k: 'e:' + o.id, nome: o.nome, tipo: 'Empreendimento' })),
-      ...imoveis.map(o => ({ k: 'i:' + o.id, nome: o.nome, tipo: 'Imóvel' })),
-    ];
-    let alvoSel = ctx.imovel_id ? alvos.find(a => a.k === 'i:' + ctx.imovel_id)
-      : ctx.empreendimento_id ? alvos.find(a => a.k === 'e:' + ctx.empreendimento_id) : null;
+    // Duas buscas separadas: empreendimento e imóvel. Cada uma guarda o item
+    // escolhido; as duas podem ficar preenchidas (visita a uma unidade de um
+    // empreendimento) ou só uma.
+    const sel = {
+      emp: empreendimentos.find(o => o.id === ctx.empreendimento_id) || null,
+      imo: imoveis.find(o => o.id === ctx.imovel_id) || null,
+    };
     const inicio = proximaHoraCheia();
     const email = (ctx.origem && ctx.origem.email) || ctx.email || null;
     const quem = (ctx.origem && ctx.origem.nome) || ctx.nome || null;
@@ -189,11 +188,17 @@
             <input type="text" id="agmLocal" value="${esc(ctx.local || '')}"
                    placeholder="Endereço do encontro"></div>
 
-          <div class="campo campo-largo ag-busca"><label for="agmBusca">Empreendimento ou imóvel</label>
-            <input type="text" id="agmBusca" autocomplete="off"
-                   placeholder="Digite para buscar (nome, código, endereço)"
-                   value="${alvoSel ? esc(alvoSel.nome) : ''}">
-            <div class="ag-busca-lista" id="agmBuscaLista" hidden></div></div>
+          <div class="campo campo-largo ag-busca"><label for="agmBuscaEmp">Empreendimento</label>
+            <input type="text" id="agmBuscaEmp" autocomplete="off"
+                   placeholder="Digite para buscar o empreendimento"
+                   value="${sel.emp ? esc(sel.emp.nome) : ''}">
+            <div class="ag-busca-lista" id="agmListaEmp" hidden></div></div>
+
+          <div class="campo campo-largo ag-busca"><label for="agmBuscaImo">Imóvel</label>
+            <input type="text" id="agmBuscaImo" autocomplete="off"
+                   placeholder="Digite para buscar o imóvel (código, título, endereço)"
+                   value="${sel.imo ? esc(sel.imo.nome) : ''}">
+            <div class="ag-busca-lista" id="agmListaImo" hidden></div></div>
 
           <div class="campo campo-largo"><label for="agmObs">Observações</label>
             <textarea id="agmObs" rows="2">${esc(ctx.obs || '')}</textarea></div>
@@ -221,35 +226,36 @@
     document.getElementById('agmCancelar').addEventListener('click', fechar);
     document.getElementById('agmTitulo').focus();
 
-    // Busca com sugestões enquanto digita. Escolher grava o alvo; digitar de
+    // Busca com sugestões enquanto digita. Escolher grava o item; digitar de
     // novo depois de escolher solta o vínculo, senão fica o nome errado preso.
-    const busca = document.getElementById('agmBusca');
-    const lista = document.getElementById('agmBuscaLista');
     const norm = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-    function mostrar() {
-      const termos = norm(busca.value).split(/\s+/).filter(Boolean);
-      const achados = alvos.filter(a => termos.every(t => norm(a.nome).includes(t))).slice(0, 12);
-      if (!termos.length || !achados.length) {
-        lista.innerHTML = termos.length ? '<div class="ag-busca-vazio">Nada encontrado.</div>' : '';
-        lista.hidden = !termos.length;
-        return;
+    function ligarBusca(idInput, idLista, itens, chave) {
+      const busca = document.getElementById(idInput);
+      const lista = document.getElementById(idLista);
+      function mostrar() {
+        const termos = norm(busca.value).split(/\s+/).filter(Boolean);
+        const achados = itens.filter(a => termos.every(t => norm(a.nome).includes(t))).slice(0, 12);
+        if (!termos.length) { lista.hidden = true; return; }
+        lista.innerHTML = achados.length
+          ? achados.map(a => `<button type="button" class="ag-busca-item" data-id="${a.id}">
+              <span>${esc(a.nome)}</span></button>`).join('')
+          : '<div class="ag-busca-vazio">Nada encontrado.</div>';
+        lista.hidden = false;
       }
-      lista.innerHTML = achados.map(a =>
-        `<button type="button" class="ag-busca-item" data-k="${a.k}">
-           <span>${esc(a.nome)}</span><em>${a.tipo}</em></button>`).join('');
-      lista.hidden = false;
+      busca.addEventListener('input', () => { sel[chave] = null; mostrar(); });
+      busca.addEventListener('focus', () => { if (!sel[chave]) mostrar(); });
+      lista.addEventListener('mousedown', e => {
+        const b = e.target.closest('.ag-busca-item');
+        if (!b) return;
+        e.preventDefault();
+        sel[chave] = itens.find(a => a.id === b.dataset.id);
+        busca.value = sel[chave].nome;
+        lista.hidden = true;
+      });
+      busca.addEventListener('blur', () => { lista.hidden = true; });
     }
-    busca.addEventListener('input', () => { alvoSel = null; mostrar(); });
-    busca.addEventListener('focus', () => { if (!alvoSel) mostrar(); });
-    lista.addEventListener('mousedown', e => {
-      const b = e.target.closest('.ag-busca-item');
-      if (!b) return;
-      e.preventDefault();
-      alvoSel = alvos.find(a => a.k === b.dataset.k);
-      busca.value = alvoSel.nome;
-      lista.hidden = true;
-    });
-    busca.addEventListener('blur', () => { lista.hidden = true; });
+    ligarBusca('agmBuscaEmp', 'agmListaEmp', empreendimentos, 'emp');
+    ligarBusca('agmBuscaImo', 'agmListaImo', imoveis, 'imo');
 
     document.getElementById('agmSalvar').addEventListener('click', async () => {
       const botao = document.getElementById('agmSalvar');
@@ -287,8 +293,8 @@
           local: v('agmLocal') || null,
           obs: v('agmObs') || null,
           contato_id: contatoId,
-          imovel_id: alvoSel && alvoSel.k[0] === 'i' ? alvoSel.k.slice(2) : null,
-          empreendimento_id: alvoSel && alvoSel.k[0] === 'e' ? alvoSel.k.slice(2) : null,
+          imovel_id: sel.imo ? sel.imo.id : null,
+          empreendimento_id: sel.emp ? sel.emp.id : null,
           negocio_id: ctx.negocio_id || null,
           corretor_id: (Plataforma.perfil || {}).id || null,
           lembrete_min: lembrete === '' ? null : Number(lembrete),

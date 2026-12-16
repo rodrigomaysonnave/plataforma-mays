@@ -214,10 +214,16 @@
             </div>
           </div></div>
         <div class="campo campo-largo"><label for="negEmpreendimento">Empreendimento</label>
-          <select id="negEmpreendimento">${op(empreendimentos, n.empreendimento_id, 'Nenhum ainda')}</select>
+          <input type="hidden" id="negEmpreendimento" value="${n.empreendimento_id || ''}">
+          <div class="ag-busca"><input type="text" id="negEmpreendimentoBusca" autocomplete="off"
+            placeholder="Digite para buscar o empreendimento" value="${esc(n.empreendimento_id ? nomeDe(empreendimentos, n.empreendimento_id) : '')}">
+            <div class="ag-busca-lista" id="negEmpreendimentoLista" hidden></div></div>
           <p class="campo-dica">Pra quando o interesse é no lançamento, antes de fechar numa unidade.</p></div>
         <div class="campo campo-largo"><label for="negImovel">Imóvel</label>
-          <select id="negImovel">${op(imoveis, n.imovel_id, 'Nenhum ainda')}</select></div>
+          <input type="hidden" id="negImovel" value="${n.imovel_id || ''}">
+          <div class="ag-busca"><input type="text" id="negImovelBusca" autocomplete="off"
+            placeholder="Digite para buscar o imóvel (código, título, endereço)" value="${esc(n.imovel_id ? nomeDe(imoveis, n.imovel_id) : '')}">
+            <div class="ag-busca-lista" id="negImovelLista" hidden></div></div></div>
         <div class="campo"><label for="negEtapa">Etapa</label>
           <select id="negEtapa">${op(etapas, n.etapa_id || (etapas[0] || {}).id, 'Selecione')}</select></div>
         <div class="campo"><label for="negTemp">Temperatura</label>
@@ -258,6 +264,37 @@
           </div>
           <div id="negAcoes" class="acoes-lista"></div></div>
       </div></div>`;
+
+    // Busca com sugestões no lugar da lista inteira. O campo escondido guarda
+    // o id, então o resto do módulo continua lendo `.value` como antes.
+    const normBusca = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    function ligarBusca(idCampo, itens) {
+      const oculto = document.getElementById(idCampo);
+      const busca = document.getElementById(idCampo + 'Busca');
+      const lista = document.getElementById(idCampo + 'Lista');
+      const mostrar = () => {
+        const termos = normBusca(busca.value).split(/\s+/).filter(Boolean);
+        if (!termos.length) { lista.hidden = true; return; }
+        const achados = itens.filter(a => termos.every(t => normBusca(a.nome).includes(t))).slice(0, 12);
+        lista.innerHTML = achados.length
+          ? achados.map(a => `<button type="button" class="ag-busca-item" data-id="${a.id}"><span>${esc(a.nome)}</span></button>`).join('')
+          : '<div class="ag-busca-vazio">Nada encontrado.</div>';
+        lista.hidden = false;
+      };
+      busca.addEventListener('input', () => { oculto.value = ''; mostrar(); });
+      busca.addEventListener('focus', () => { if (!oculto.value) mostrar(); });
+      busca.addEventListener('blur', () => { lista.hidden = true; });
+      lista.addEventListener('mousedown', e => {
+        const b = e.target.closest('.ag-busca-item');
+        if (!b) return;
+        e.preventDefault();
+        oculto.value = b.dataset.id;
+        busca.value = itens.find(a => a.id === b.dataset.id).nome;
+        lista.hidden = true;
+      });
+    }
+    ligarBusca('negEmpreendimento', empreendimentos);
+    ligarBusca('negImovel', imoveis);
 
     document.getElementById('negVoltar').addEventListener('click', desenhar);
 
@@ -499,7 +536,7 @@
         local: im ? (im.endereco || '') : '',
         contato_id: contatoId,
         imovel_id: imovelId,
-        empreendimento_id: imovelId ? null : empId,
+        empreendimento_id: empId,
         negocio_id: id,
         nome: (cli || {}).nome || null,
         email: (cli || {}).email || null,
