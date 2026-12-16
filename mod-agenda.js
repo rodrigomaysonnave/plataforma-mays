@@ -28,7 +28,7 @@
   let ancora = new Date();    // dia de referência da semana ou do mês
   let mostrarGoogle = true;
 
-  const TIPOS = [['visita', 'Visita'], ['reuniao', 'Reunião'], ['ligacao', 'Ligação'],
+  const TIPOS = [['visita', 'Visita'], ['reuniao', 'Reunião'], ['ligacao', 'Ligação'], ['whatsapp', 'WhatsApp'],
                  ['vistoria', 'Vistoria'], ['outro', 'Outro']];
   const SITUACOES = [['marcado', 'Marcado', 'autorizado'], ['realizado', 'Realizado', 'vitrine'],
                      ['cancelado', 'Cancelado', 'restrito'], ['remarcado', 'Remarcado', 'mural']];

@@ -16,7 +16,7 @@
 
   const SIT_COMPROMISSO = [['marcado','Marcado','autorizado'],['realizado','Realizado','vitrine'],
                            ['cancelado','Cancelado','restrito'],['nao_compareceu','Não compareceu','restrito']];
-  const TIPO_COMPROMISSO = [['visita','Visita'],['reuniao','Reunião'],['ligacao','Ligação'],
+  const TIPO_COMPROMISSO = [['visita','Visita'],['reuniao','Reunião'],['ligacao','Ligação'],['whatsapp','WhatsApp'],
                             ['vistoria','Vistoria'],['outro','Outro']];
   const SIT_PROPOSTA = [['rascunho','Rascunho','restrito'],['enviada','Enviada','autorizado'],
                         ['em_analise','Em análise','mural'],['aceita','Aceita','vitrine'],

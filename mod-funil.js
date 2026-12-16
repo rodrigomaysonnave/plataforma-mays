@@ -27,9 +27,9 @@
   // Próxima ação do negócio: cada uma vira compromisso na Agenda, ligado ao
   // negócio, e fica no histórico da ficha. Negócio sem próxima ação marcada
   // é negócio esquecido.
-  const TIPOS_ACAO = [['ligacao', 'Ligação'], ['visita', 'Visita'], ['reuniao', 'Reunião'],
-                      ['outro', 'Outro']];
-  const ROTULO_TIPO = { ligacao: 'Ligação', visita: 'Visita', reuniao: 'Reunião',
+  const TIPOS_ACAO = [['ligacao', 'Ligação'], ['whatsapp', 'WhatsApp'], ['visita', 'Visita'],
+                      ['reuniao', 'Reunião'], ['outro', 'Outro']];
+  const ROTULO_TIPO = { ligacao: 'Ligação', whatsapp: 'WhatsApp', visita: 'Visita', reuniao: 'Reunião',
                         vistoria: 'Vistoria', outro: 'Outro' };
   const quandoCurto = iso => new Date(iso).toLocaleString('pt-BR',
     { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });

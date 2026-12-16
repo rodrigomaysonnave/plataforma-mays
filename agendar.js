@@ -27,7 +27,7 @@
   'use strict';
   const { db, esc, avisar } = Plataforma;
 
-  const TIPOS = [['visita', 'Visita'], ['reuniao', 'Reunião'], ['ligacao', 'Ligação'],
+  const TIPOS = [['visita', 'Visita'], ['reuniao', 'Reunião'], ['ligacao', 'Ligação'], ['whatsapp', 'WhatsApp'],
                  ['vistoria', 'Vistoria'], ['outro', 'Outro']];
 
   const DURACOES = [[30, '30 minutos'], [60, '1 hora'], [90, '1h30'], [120, '2 horas'],
