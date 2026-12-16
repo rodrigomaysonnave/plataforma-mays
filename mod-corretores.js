@@ -1095,7 +1095,41 @@
   // lembrar de trocar constante nenhuma.
   const enderecoDeRetorno = () => location.origin + location.pathname;
 
+  // O título do evento no Google é o que aparece apertado na grade da agenda,
+  // então precisa dizer sozinho o que fazer e com quem: "WhatsApp: mandar
+  // mensagem · Maria Souza". A descrição leva o resto (telefone, onde, notas).
+  const TIPO_GOOGLE = { visita: 'Visita', reuniao: 'Reunião', ligacao: 'Ligação',
+                        whatsapp: 'WhatsApp', vistoria: 'Vistoria', outro: 'Compromisso' };
+  async function enriquecerParaGoogle(c) {
+    let cli = null, imo = null, emp = null;
+    try {
+      if (c.contato_id) cli = (await supabaseClient.from('contato')
+        .select('nome,telefone').eq('id', c.contato_id).limit(1)).data?.[0] || null;
+      if (c.imovel_id) imo = (await supabaseClient.from('imovel')
+        .select('codigo,titulo').eq('id', c.imovel_id).limit(1)).data?.[0] || null;
+      if (c.empreendimento_id) emp = (await supabaseClient.from('empreendimento')
+        .select('nome').eq('id', c.empreendimento_id).limit(1)).data?.[0] || null;
+    } catch (e) { /* sem os extras o evento sai com o título original */ }
+
+    const tipo = TIPO_GOOGLE[c.tipo] || 'Compromisso';
+    const norm = t => String(t || '').toLowerCase();
+    let titulo = c.titulo || tipo;
+    // Não repete o tipo se o texto já começa com ele ("Visita: ...").
+    if (!norm(titulo).startsWith(norm(tipo))) titulo = `${tipo}: ${titulo}`;
+    if (cli && cli.nome && !norm(titulo).includes(norm(cli.nome))) titulo += ` · ${cli.nome}`;
+
+    const linhas = [];
+    if (cli) linhas.push(`Cliente: ${cli.nome}${cli.telefone ? ' (' + cli.telefone + ')' : ''}`);
+    if (emp) linhas.push(`Empreendimento: ${emp.nome}`);
+    if (imo) linhas.push(`Imóvel: ${imo.codigo}${imo.titulo ? ' · ' + imo.titulo : ''}`);
+    if (c.obs) linhas.push('', c.obs);
+    return { ...c, titulo_google: titulo, descricao_google: linhas.join('\n') || undefined };
+  }
+
   async function chamarGoogle(acao, extra) {
+    if (acao === 'salvar' && extra && extra.compromisso) {
+      extra = { ...extra, compromisso: await enriquecerParaGoogle(extra.compromisso) };
+    }
     const { data, error } = await supabaseClient.functions.invoke('google-agenda',
       { body: { acao, ...(extra || {}) } });
     let motivo = (error && error.message) || (data && data.error);
