@@ -21,7 +21,7 @@
   // que é onde ele está no processo. Cor dinâmica via --c, mesma receita
   // de .lead-etapa-selo (estilo.css). Sem azul no design system, frio usa
   // o neutro (--texto-fraco) em vez de inventar token novo.
-  const TEMP_COR   = { frio: 'var(--texto-fraco)', morno: 'var(--amarelo)', quente: 'var(--vermelho)' };
+  const TEMP_COR   = { frio: '#3b82c4', morno: '#e08a00', quente: '#d93f3f' };
   const TEMP_LABEL = { frio: 'Frio', morno: 'Morno', quente: 'Quente' };
 
   // Próxima ação do negócio: cada uma vira compromisso na Agenda, ligado ao
