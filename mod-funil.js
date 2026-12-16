@@ -193,6 +193,7 @@
                    placeholder="Digite o nome do cliente…" value="${esc(nomeContatoAtual)}">
             <button class="btn" type="button" id="negContatoNovo">+ Novo</button>
           </div>
+          <div class="neg-contato-info" id="negContatoInfo" hidden></div>
           <datalist id="negContatoLista">${listaContatos()}</datalist>
           <p class="campo-dica">Não achou? Cadastre com "+ Novo" sem sair daqui.</p>
           <div class="cliente-novo" id="negNovoPainel" hidden>
@@ -295,6 +296,42 @@
     }
     ligarBusca('negEmpreendimento', empreendimentos);
     ligarBusca('negImovel', imoveis);
+
+    // Telefone e e-mail do cliente escolhido, com atalho para falar com ele.
+    // A lista de apoio só traz id e nome, então busca o resto sob demanda.
+    const infoEl = document.getElementById('negContatoInfo');
+    const fmtFone = t => {
+      const d = String(t || '').replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '');
+      return d.length === 11 ? `(${d.slice(0,2)}) ${d.slice(2,7)}-${d.slice(7)}`
+           : d.length === 10 ? `(${d.slice(0,2)}) ${d.slice(2,6)}-${d.slice(6)}` : String(t || '');
+    };
+    let infoSeq = 0;
+    async function atualizarInfoContato() {
+      const digitado = document.getElementById('negContatoBusca').value.trim().toLowerCase();
+      const achado = contatos.find(c => c.nome.trim().toLowerCase() === digitado);
+      const cid = achado ? achado.id : (digitado ? null : n.contato_id);
+      if (!cid) { infoEl.hidden = true; return; }
+      const minha = ++infoSeq;
+      const [c] = await db(supabaseClient.from('contato')
+        .select('telefone,email').eq('id', cid).limit(1), 'carregar o contato');
+      if (minha !== infoSeq || !c) return;
+      const fone = String(c.telefone || '').replace(/\D/g, '');
+      const wa = fone ? '55' + (fone.length > 11 && fone.startsWith('55') ? fone.slice(2) : fone) : '';
+      infoEl.innerHTML = `
+        <div class="neg-contato-dados">
+          <div class="neg-contato-linha">${fone ? esc(fmtFone(c.telefone)) : '<span class="cad-vazio">Sem telefone</span>'}</div>
+          <div class="neg-contato-linha">${c.email ? esc(c.email) : '<span class="cad-vazio">Sem e-mail</span>'}</div>
+        </div>
+        <div class="neg-contato-botoes">
+          ${wa ? `<a class="btn btn-mini" href="https://wa.me/${wa}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
+          ${c.email ? `<a class="btn btn-mini" href="mailto:${esc(c.email)}">E-mail</a>` : ''}
+        </div>`;
+      infoEl.hidden = false;
+    }
+    const buscaCli = document.getElementById('negContatoBusca');
+    buscaCli.addEventListener('input', atualizarInfoContato);
+    buscaCli.addEventListener('change', atualizarInfoContato);
+    atualizarInfoContato();
 
     document.getElementById('negVoltar').addEventListener('click', desenhar);
 
@@ -473,6 +510,7 @@
       contatos = await Crud.listaApoio('contato');
       document.getElementById('negContatoLista').innerHTML = listaContatos();
       document.getElementById('negContatoBusca').value = nome;
+      atualizarInfoContato();
       painelNovo.hidden = true;
       avisar('Cliente cadastrado.');
     });
