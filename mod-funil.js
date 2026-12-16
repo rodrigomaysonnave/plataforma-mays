@@ -499,6 +499,7 @@
         local: im ? (im.endereco || '') : '',
         contato_id: contatoId,
         imovel_id: imovelId,
+        empreendimento_id: imovelId ? null : empId,
         negocio_id: id,
         nome: (cli || {}).nome || null,
         email: (cli || {}).email || null,

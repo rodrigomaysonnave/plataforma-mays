@@ -17,7 +17,7 @@
 //
 //   Plataforma.agendar({
 //     titulo, tipo, local, obs,          // pré-preenchimento
-//     contato_id, imovel_id, negocio_id, // vínculos que já se sabe
+//     contato_id, imovel_id, empreendimento_id, negocio_id, // vínculos que já se sabe
 //     origem: { tabela, id, nome, telefone, email },  // lead ainda sem contato
 //     aoSalvar: async (compromisso) => {}             // o módulo registra o que quiser
 //   });
@@ -138,7 +138,16 @@
     ctx = ctx || {};
     fechar();
 
-    const imoveis = await Crud.listaApoio('imovel');
+    const [imoveis, empreendimentos] = await Promise.all(
+      [Crud.listaApoio('imovel'), Crud.listaApoio('empreendimento')]);
+    // Uma lista só para a busca: o corretor digita o que lembra e a plataforma
+    // diz se é empreendimento ou imóvel.
+    const alvos = [
+      ...empreendimentos.map(o => ({ k: 'e:' + o.id, nome: o.nome, tipo: 'Empreendimento' })),
+      ...imoveis.map(o => ({ k: 'i:' + o.id, nome: o.nome, tipo: 'Imóvel' })),
+    ];
+    let alvoSel = ctx.imovel_id ? alvos.find(a => a.k === 'i:' + ctx.imovel_id)
+      : ctx.empreendimento_id ? alvos.find(a => a.k === 'e:' + ctx.empreendimento_id) : null;
     const inicio = proximaHoraCheia();
     const email = (ctx.origem && ctx.origem.email) || ctx.email || null;
     const quem = (ctx.origem && ctx.origem.nome) || ctx.nome || null;
@@ -149,8 +158,6 @@
       `<option value="${d[0]}"${d[0] === 60 ? ' selected' : ''}>${d[1]}</option>`).join('');
     const opLem = LEMBRETES.map(l =>
       `<option value="${l[0]}"${l[0] === LEMBRETE_PADRAO ? ' selected' : ''}>${l[1]}</option>`).join('');
-    const opImoveis = `<option value="">Nenhum</option>` + imoveis.map(o =>
-      `<option value="${o.id}"${o.id === ctx.imovel_id ? ' selected' : ''}>${esc(o.nome)}</option>`).join('');
 
     const overlay = document.createElement('div');
     overlay.className = 'cp-modal';
@@ -182,8 +189,11 @@
             <input type="text" id="agmLocal" value="${esc(ctx.local || '')}"
                    placeholder="Endereço do encontro"></div>
 
-          <div class="campo campo-largo"><label for="agmImovel">Imóvel</label>
-            <select id="agmImovel">${opImoveis}</select></div>
+          <div class="campo campo-largo ag-busca"><label for="agmBusca">Empreendimento ou imóvel</label>
+            <input type="text" id="agmBusca" autocomplete="off"
+                   placeholder="Digite para buscar (nome, código, endereço)"
+                   value="${alvoSel ? esc(alvoSel.nome) : ''}">
+            <div class="ag-busca-lista" id="agmBuscaLista" hidden></div></div>
 
           <div class="campo campo-largo"><label for="agmObs">Observações</label>
             <textarea id="agmObs" rows="2">${esc(ctx.obs || '')}</textarea></div>
@@ -210,6 +220,36 @@
     overlay.addEventListener('click', e => { if (e.target === overlay) fechar(); });
     document.getElementById('agmCancelar').addEventListener('click', fechar);
     document.getElementById('agmTitulo').focus();
+
+    // Busca com sugestões enquanto digita. Escolher grava o alvo; digitar de
+    // novo depois de escolher solta o vínculo, senão fica o nome errado preso.
+    const busca = document.getElementById('agmBusca');
+    const lista = document.getElementById('agmBuscaLista');
+    const norm = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    function mostrar() {
+      const termos = norm(busca.value).split(/\s+/).filter(Boolean);
+      const achados = alvos.filter(a => termos.every(t => norm(a.nome).includes(t))).slice(0, 12);
+      if (!termos.length || !achados.length) {
+        lista.innerHTML = termos.length ? '<div class="ag-busca-vazio">Nada encontrado.</div>' : '';
+        lista.hidden = !termos.length;
+        return;
+      }
+      lista.innerHTML = achados.map(a =>
+        `<button type="button" class="ag-busca-item" data-k="${a.k}">
+           <span>${esc(a.nome)}</span><em>${a.tipo}</em></button>`).join('');
+      lista.hidden = false;
+    }
+    busca.addEventListener('input', () => { alvoSel = null; mostrar(); });
+    busca.addEventListener('focus', () => { if (!alvoSel) mostrar(); });
+    lista.addEventListener('mousedown', e => {
+      const b = e.target.closest('.ag-busca-item');
+      if (!b) return;
+      e.preventDefault();
+      alvoSel = alvos.find(a => a.k === b.dataset.k);
+      busca.value = alvoSel.nome;
+      lista.hidden = true;
+    });
+    busca.addEventListener('blur', () => { lista.hidden = true; });
 
     document.getElementById('agmSalvar').addEventListener('click', async () => {
       const botao = document.getElementById('agmSalvar');
@@ -247,7 +287,8 @@
           local: v('agmLocal') || null,
           obs: v('agmObs') || null,
           contato_id: contatoId,
-          imovel_id: v('agmImovel') || null,
+          imovel_id: alvoSel && alvoSel.k[0] === 'i' ? alvoSel.k.slice(2) : null,
+          empreendimento_id: alvoSel && alvoSel.k[0] === 'e' ? alvoSel.k.slice(2) : null,
           negocio_id: ctx.negocio_id || null,
           corretor_id: (Plataforma.perfil || {}).id || null,
           lembrete_min: lembrete === '' ? null : Number(lembrete),

@@ -2414,3 +2414,20 @@ span.rd-chip { cursor: default; }
 .em-marcas { display: flex; gap: 6px; flex-wrap: wrap; }
 .ficha-grade .campo label.campo-check { text-transform: none; letter-spacing: 0; font-size: 13px; font-weight: 400; color: var(--texto); }
 @media (max-width: 560px) { .em-numeros { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 6px; } }
+
+/* ── Busca de empreendimento/imóvel na janela de agendar ───────────── */
+.ag-busca { position: relative; }
+.ag-busca-lista {
+  position: absolute; left: 0; right: 0; top: 100%; z-index: 5; margin-top: 2px;
+  max-height: 240px; overflow-y: auto; background: var(--superficie);
+  border: 1px solid var(--borda); border-radius: var(--raio);
+  box-shadow: 0 8px 24px rgba(0,0,0,.35);
+}
+.ag-busca-item {
+  display: flex; justify-content: space-between; gap: 12px; width: 100%;
+  padding: 10px 12px; background: none; border: 0; color: inherit;
+  font: inherit; text-align: left; cursor: pointer;
+}
+.ag-busca-item:hover { background: rgba(255,255,255,.07); }
+.ag-busca-item em { font-style: normal; font-size: 12px; opacity: .6; white-space: nowrap; }
+.ag-busca-vazio { padding: 10px 12px; opacity: .6; }
