@@ -52,6 +52,17 @@
     ]);
     etapas = e; contatos = c; imoveis = i; empreendimentos = emp;
     compromissos = acoes;
+    // A lista de apoio fica em cache a sessão inteira. Cliente criado fora
+    // desta aba (extensão do WhatsApp, site, campanha) não está nela e o
+    // cartão saía "—". Se algum negócio aponta para quem a lista não tem,
+    // ou para imóvel/empreendimento novo, busca tudo de novo uma vez.
+    const falta = (lista, id) => id && !lista.some(x => x.id === id);
+    if (n.some(x => falta(contatos, x.contato_id) || falta(imoveis, x.imovel_id) ||
+                    falta(empreendimentos, x.empreendimento_id))) {
+      Crud.limparCache();
+      [contatos, imoveis, empreendimentos] = await Promise.all([
+        Crud.listaApoio('contato'), Crud.listaApoio('imovel'), Crud.listaApoio('empreendimento')]);
+    }
     return n;
   }
 
