@@ -2463,3 +2463,5 @@ span.rd-chip { cursor: default; }
 .kan-semaforo .verde { background: #2e9e5b; }
 .kan-semaforo + .kan-valor { margin-right: auto; margin-left: 4px; }
 .kan-semaforo:has(+ .kan-valor) { margin-right: 0; }
+
+.acao-motivo { font-size: 12.5px; color: var(--texto-fraco); margin-top: 3px; white-space: pre-line; }

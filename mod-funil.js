@@ -299,6 +299,8 @@
                   `<option value="${t[0]}"${t[0] === 'ligacao' ? ' selected' : ''}>${t[1]}</option>`).join('')}</select></div>
               <div class="campo"><label for="negAcaoQuando">Data e hora</label>
                 <input type="datetime-local" id="negAcaoQuando"></div>
+              <div class="campo campo-largo"><label for="negAcaoMotivo">Motivo da ação</label>
+                <textarea id="negAcaoMotivo" rows="2" placeholder="Por que essa ação? O que o cliente pediu ou disse"></textarea></div>
             </div>
             <p class="campo-dica" style="margin:0 0 10px">Vai para a Agenda e para o seu Google, com lembrete 1 hora antes.</p>
             <div class="cliente-novo-acoes">
@@ -437,7 +439,7 @@
         return;
       }
       const lista = await db(supabaseClient.from('compromisso')
-        .select('id,titulo,tipo,situacao,inicio').eq('negocio_id', id)
+        .select('id,titulo,tipo,situacao,inicio,obs').eq('negocio_id', id)
         .order('inicio', { ascending: true }), 'carregar as ações');
       const pend = lista.filter(c => c.situacao === 'marcado' || c.situacao === 'remarcado');
       const hist = lista.filter(c => !pend.includes(c)).reverse();
@@ -456,7 +458,7 @@
                      : '<span class="cad-selo cad-selo-mural">PENDENTE</span>';
         return `<div class="acao-item${aberta ? '' : ' acao-feita'}">
           <div class="acao-quando">${esc(quandoCurto(c.inicio))}</div>
-          <div class="acao-texto">${selo}<span class="acao-tipo">${esc(ROTULO_TIPO[c.tipo] || 'Ação')}</span> ${esc(c.titulo)}</div>
+          <div class="acao-texto">${selo}<span class="acao-tipo">${esc(ROTULO_TIPO[c.tipo] || 'Ação')}</span> ${esc(c.titulo)}${c.obs ? `<div class="acao-motivo">${esc(c.obs)}</div>` : ''}</div>
           ${aberta ? `<div class="acao-feita-menu">
             <button class="btn btn-mini" type="button" data-feita="${c.id}" aria-expanded="false">Feita</button>
             <div class="acao-feita-opcoes" hidden>
@@ -506,6 +508,7 @@
     document.getElementById('negAcaoNova').addEventListener('click', () => {
       if (!painelAcao.hidden) { painelAcao.hidden = true; return; }
       document.getElementById('negAcaoTexto').value = '';
+      document.getElementById('negAcaoMotivo').value = '';
       document.getElementById('negAcaoQuando').value = Plataforma.paraCampoDataHora(Plataforma.proximaHoraCheia());
       painelAcao.hidden = false;
       document.getElementById('negAcaoTexto').focus();
@@ -534,6 +537,7 @@
         }
         await Plataforma.gravarCompromisso({
           titulo: texto, tipo: document.getElementById('negAcaoTipo').value, situacao: 'marcado',
+          obs: document.getElementById('negAcaoMotivo').value.trim() || null,
           inicio: dtInicio.toISOString(), fim: new Date(dtInicio.getTime() + 30 * 60000).toISOString(),
           contato_id: contatoId,
           imovel_id: document.getElementById('negImovel').value || null,
