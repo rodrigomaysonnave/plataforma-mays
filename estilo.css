@@ -2453,3 +2453,13 @@ span.rd-chip { cursor: default; }
 .neg-nota-acoes { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
 .neg-nota-acoes .campo-dica { margin: 0; }
 #negObs[readonly] { background: var(--superficie-2); cursor: default; }
+
+/* Semáforo horizontal do cartão do funil */
+.kan-semaforo { display: inline-flex; gap: 4px; flex-shrink: 0; margin-right: auto; cursor: help; }
+.kan-semaforo i { width: 10px; height: 10px; border-radius: 50%; opacity: .18; }
+.kan-semaforo i.acesa { opacity: 1; }
+.kan-semaforo .vermelho { background: #d93f3f; }
+.kan-semaforo .amarelo { background: #f0b400; }
+.kan-semaforo .verde { background: #2e9e5b; }
+.kan-semaforo + .kan-valor { margin-right: auto; margin-left: 4px; }
+.kan-semaforo:has(+ .kan-valor) { margin-right: 0; }

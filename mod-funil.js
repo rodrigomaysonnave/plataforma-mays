@@ -41,16 +41,51 @@
   const diasDe = iso => Math.floor((Date.now() - new Date(iso)) / 86400000);
 
   async function carregar() {
-    const [e, n, c, i, emp] = await Promise.all([
+    const [e, n, c, i, emp, acoes] = await Promise.all([
       db(supabaseClient.from('etapa_funil').select('*').eq('ativo', true).order('ordem'), 'carregar etapas'),
       db(supabaseClient.from('negocio').select('*').order('updated_at', { ascending: false }), 'carregar negócios'),
       Crud.listaApoio('contato'),
       Crud.listaApoio('imovel'),
       Crud.listaApoio('empreendimento'),
+      db(supabaseClient.from('compromisso')
+        .select('negocio_id,contato_id,titulo,tipo,situacao,inicio,updated_at'), 'carregar ações'),
     ]);
     etapas = e; contatos = c; imoveis = i; empreendimentos = emp;
+    compromissos = acoes;
     return n;
   }
+
+  // Semáforo do cartão: uma luz só acesa. Pendência vence agendamento, e
+  // agendamento vence concluído, para nada atrasado ficar escondido. A verde
+  // dura poucos dias: concluído há um mês sem próximo passo não está em dia.
+  const DIAS_VERDE = 2;
+  let compromissos = [];
+  function semaforoDe(n) {
+    // Compromisso marcado só com o cliente (ficha de lead, Agenda) também conta.
+    const meus = compromissos.filter(c => c.negocio_id === n.id ||
+      (!c.negocio_id && n.contato_id && c.contato_id === n.contato_id));
+    const nome = c => `${ROTULO_TIPO[c.tipo] || 'Ação'}: ${c.titulo}`;
+    const pend = meus.filter(c => c.situacao === 'marcado' || c.situacao === 'remarcado')
+      .sort((a, b) => new Date(a.inicio) - new Date(b.inicio));
+    if (pend.length) {
+      const vencida = new Date(pend[0].inicio) < new Date();
+      return { cor: vencida ? 'vermelho' : 'amarelo',
+        motivo: `${vencida ? 'Vencida' : 'Agendado'} ${quandoCurto(pend[0].inicio)} · ${nome(pend[0])}` };
+    }
+    const ultima = meus.slice().sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at))[0];
+    if (!ultima) return { cor: 'vermelho', motivo: 'Nenhuma ação marcada' };
+    if (ultima.situacao === 'realizado') {
+      return diasDe(ultima.updated_at) < DIAS_VERDE
+        ? { cor: 'verde', motivo: `Concluído · ${nome(ultima)}` }
+        : { cor: 'vermelho', motivo: 'Concluído, mas sem próximo passo marcado' };
+    }
+    return { cor: 'vermelho', motivo: `Não feita · ${nome(ultima)}` };
+  }
+  const semaforo = n => {
+    const { cor, motivo } = semaforoDe(n);
+    return `<span class="kan-semaforo" title="${esc(motivo)}" role="img" aria-label="${esc(motivo)}">${
+      ['vermelho', 'amarelo', 'verde'].map(c => `<i class="${c}${c === cor ? ' acesa' : ''}"></i>`).join('')}</span>`;
+  };
 
   const nomeDe = (lista, id) => (lista.find(x => x.id === id) || {}).nome || '—';
 
@@ -62,7 +97,8 @@
         ${n.imovel_id ? `<div class="kan-imovel">${esc(nomeDe(imoveis, n.imovel_id))}</div>`
           : n.empreendimento_id ? `<div class="kan-imovel">${esc(nomeDe(empreendimentos, n.empreendimento_id))}</div>` : ''}
         <div class="kan-rodape">
-          <span class="kan-valor">${n.valor ? vgv(n.valor) : '<span class="cad-vazio">sem valor</span>'}</span>
+          ${semaforo(n)}
+          ${n.valor ? `<span class="kan-valor">${vgv(n.valor)}</span>` : ''}
           ${n.temperatura ? `<span class="kan-temp-selo" style="--c:${TEMP_COR[n.temperatura]}">${TEMP_LABEL[n.temperatura]}</span>` : ''}
           ${parado >= DIAS_PARADO ? `<span class="kan-alerta" title="Sem movimento há ${parado} dias">${parado}d</span>` : ''}
         </div>
