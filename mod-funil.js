@@ -241,8 +241,15 @@
         <div class="campo"><label for="negMotivo">Motivo da perda</label>
           <select id="negMotivo">${op(motivos, n.motivo_perda_id, '—')}</select>
           <p class="campo-dica">Só faz sentido quando o negócio cai.</p></div>
-        <div class="campo campo-largo"><label for="negObs">Observações</label>
-          <textarea id="negObs" rows="3">${esc(n.obs ?? '')}</textarea></div>
+        <div class="campo campo-largo"><label for="negNota">Nova observação</label>
+          <textarea id="negNota" rows="2" placeholder="O que aconteceu neste contato?"></textarea>
+          <div class="neg-nota-acoes">
+            <button class="btn btn-mini btn-primario" type="button" id="negNotaSalvar">Registrar observação</button>
+            <span class="campo-dica">A data e o horário entram sozinhos.</span>
+          </div></div>
+        <div class="campo campo-largo"><div class="acoes-cabeca"><label for="negObs">Histórico de observações</label>
+            <button class="btn btn-mini" type="button" id="negObsEditar">Corrigir</button></div>
+          <textarea id="negObs" rows="6" readonly>${esc(n.obs ?? '')}</textarea></div>
         <div class="campo campo-largo">
           <div class="acoes-cabeca"><label>Próximas ações</label>
             <button class="btn btn-mini" type="button" id="negAcaoNova">+ Ação</button></div>
@@ -333,11 +340,40 @@
     buscaCli.addEventListener('change', atualizarInfoContato);
     atualizarInfoContato();
 
+    // Toda observação nova entra no topo do histórico com data e hora.
+    function carimbarNota() {
+      const nota = document.getElementById('negNota');
+      const texto = nota.value.trim();
+      if (!texto) return false;
+      const quando = new Date().toLocaleString('pt-BR',
+        { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+        .replace(',', '');
+      const hist = document.getElementById('negObs');
+      hist.value = `${quando}: ${texto}` + (hist.value.trim() ? '\n\n' + hist.value.trim() : '');
+      nota.value = '';
+      return true;
+    }
+    document.getElementById('negNotaSalvar').addEventListener('click', async () => {
+      const nota = document.getElementById('negNota');
+      if (!carimbarNota()) { avisar('Escreva a observação.'); nota.focus(); return; }
+      // Negócio já salvo grava na hora. O novo grava junto com o Salvar.
+      if (id !== 'novo') {
+        await db(supabaseClient.from('negocio')
+          .update({ obs: document.getElementById('negObs').value.trim() }).eq('id', id), 'registrar a observação');
+        avisar('Observação registrada.');
+      }
+    });
+    document.getElementById('negObsEditar').addEventListener('click', () => {
+      const hist = document.getElementById('negObs');
+      hist.readOnly = false; hist.focus();
+    });
+
     document.getElementById('negVoltar').addEventListener('click', desenhar);
 
     // Mesmos campos do botão Salvar, num lugar só: quem cria o negócio a
     // partir de Agendar ou de "+ Ação" grava exatamente o que está na tela.
     const dadosDaTela = contatoId => {
+      carimbarNota();   // texto digitado e não registrado não se perde
       const v = i => document.getElementById(i).value;
       return {
         contato_id: contatoId, imovel_id: v('negImovel') || null,
@@ -552,6 +588,7 @@
       // não apareça mais na lista (inativado, por exemplo).
       const contatoId = achado ? achado.id : (nomeDigitado === nomeContatoAtual ? n.contato_id : null);
       if (!contatoId) { avisar('Escolha um cliente da lista de sugestões, ou cadastre um novo com "+ Novo".'); return; }
+      carimbarNota();
       const dados = {
         contato_id: contatoId, imovel_id: v('negImovel') || null,
         empreendimento_id: v('negEmpreendimento') || null,
