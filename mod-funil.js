@@ -439,7 +439,7 @@
         return;
       }
       const lista = await db(supabaseClient.from('compromisso')
-        .select('id,titulo,tipo,situacao,inicio,obs').eq('negocio_id', id)
+        .select('id,titulo,tipo,situacao,inicio,obs,google_event_id').eq('negocio_id', id)
         .order('inicio', { ascending: true }), 'carregar as ações');
       const pend = lista.filter(c => c.situacao === 'marcado' || c.situacao === 'remarcado');
       const hist = lista.filter(c => !pend.includes(c)).reverse();
@@ -467,10 +467,26 @@
               <button class="btn btn-mini" type="button" data-resposta="nao">Não</button>
             </div>
           </div>` : ''}
+          <button class="acao-excluir" type="button" data-excluir="${c.id}" title="Excluir ação" aria-label="Excluir ação">✕</button>
         </div>`;
       };
       caixa.innerHTML = pend.map(linha).join('') +
         (hist.length ? `<div class="acoes-hist-titulo">Histórico</div>` + hist.map(linha).join('') : '');
+
+      // Excluir apaga de vez, aqui e no Google. Google primeiro: ao contrário,
+      // uma falha lá deixaria o evento órfão, sem nada apontando para ele.
+      caixa.querySelectorAll('[data-excluir]').forEach(b => b.addEventListener('click', async () => {
+        const c = lista.find(x => x.id === b.dataset.excluir);
+        if (!confirm(`Excluir a ação "${c.titulo}"? Ela sai também da agenda do Google.`)) return;
+        b.disabled = true;
+        if (c.google_event_id && Plataforma.google) {
+          try { await Plataforma.google('remover', { google_event_id: c.google_event_id }); }
+          catch (e) { avisar('Não saiu do Google: ' + e.message); }
+        }
+        await db(supabaseClient.from('compromisso').delete().eq('id', c.id), 'excluir a ação');
+        avisar('Ação excluída.');
+        await desenharAcoes();
+      }));
 
       // "Feita" abre a pergunta em vez de gravar direto: Sim marca como
       // realizada, Não registra que não aconteceu (vai para o histórico como

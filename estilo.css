@@ -2465,3 +2465,10 @@ span.rd-chip { cursor: default; }
 .kan-semaforo:has(+ .kan-valor) { margin-right: 0; }
 
 .acao-motivo { font-size: 12.5px; color: var(--texto-fraco); margin-top: 3px; white-space: pre-line; }
+
+.acao-excluir {
+  flex-shrink: 0; background: none; border: 0; cursor: pointer; font-size: 14px;
+  line-height: 1; padding: 6px 8px; border-radius: var(--raio-p); color: var(--texto-fraco);
+}
+.acao-excluir:hover { color: var(--vermelho); background: rgba(224,82,82,.12); }
+@media (max-width: 640px) { .acao-item > .acao-excluir { margin-left: 0; } }
