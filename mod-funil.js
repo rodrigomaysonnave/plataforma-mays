@@ -719,7 +719,24 @@
 
     const ex = document.getElementById('negExcluir');
     if (ex) ex.addEventListener('click', async () => {
-      if (!confirm('Excluir este negócio?')) return;
+      if (!confirm('Excluir este negócio? As ações pendentes dele saem da agenda (e do Google).')) return;
+      // Ação pendente de negócio excluído ficava "marcada" para sempre, solta
+      // (a chave vira NULL), e continuava aparecendo na Agenda e na extensão.
+      // Sai junto, Google primeiro, mesma ordem do X da ação. As já feitas
+      // ficam: são histórico do cliente.
+      const pendentes = await db(supabaseClient.from('compromisso')
+        .select('id,google_event_id').eq('negocio_id', id).in('situacao', ['marcado', 'remarcado']),
+        'carregar as ações do negócio');
+      for (const c of pendentes) {
+        if (c.google_event_id && Plataforma.google) {
+          try { await Plataforma.google('remover', { google_event_id: c.google_event_id }); }
+          catch (e) { /* evento já apagado ou Google desconectado: segue */ }
+        }
+      }
+      if (pendentes.length) {
+        await db(supabaseClient.from('compromisso').delete().in('id', pendentes.map(c => c.id)),
+          'excluir as ações pendentes');
+      }
       await db(supabaseClient.from('negocio').delete().eq('id', id), 'excluir');
       avisar('Negócio excluído.');
       await desenhar();
