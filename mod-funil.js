@@ -68,7 +68,9 @@
 
   // Semáforo do cartão: uma luz só acesa. Pendência vence agendamento, e
   // agendamento vence concluído, para nada atrasado ficar escondido. A verde
-  // dura poucos dias: concluído há um mês sem próximo passo não está em dia.
+  // dura poucos dias. Vermelho é SÓ ação vencida (pedido do Rodrigo em
+  // 17/12/2026): sem ação, ou concluído sem próximo passo, fica apagado,
+  // com o motivo no balão ao passar o mouse.
   const DIAS_VERDE = 2;
   let compromissos = [];
   function semaforoDe(n) {
@@ -84,13 +86,13 @@
         motivo: `${vencida ? 'Vencida' : 'Agendado'} ${quandoCurto(pend[0].inicio)} · ${nome(pend[0])}` };
     }
     const ultima = meus.slice().sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at))[0];
-    if (!ultima) return { cor: 'vermelho', motivo: 'Nenhuma ação marcada' };
+    if (!ultima) return { cor: null, motivo: 'Nenhuma ação marcada' };
     if (ultima.situacao === 'realizado') {
       return diasDe(ultima.updated_at) < DIAS_VERDE
         ? { cor: 'verde', motivo: `Concluído · ${nome(ultima)}` }
-        : { cor: 'vermelho', motivo: 'Concluído, mas sem próximo passo marcado' };
+        : { cor: null, motivo: 'Concluído, mas sem próximo passo marcado' };
     }
-    return { cor: 'vermelho', motivo: `Não feita · ${nome(ultima)}` };
+    return { cor: null, motivo: `Não feita · ${nome(ultima)}` };
   }
   const semaforo = n => {
     const { cor, motivo } = semaforoDe(n);
