@@ -525,7 +525,9 @@
     function encherCategorias() {
       const t = document.getElementById('flTipo').value;
       document.getElementById('flCategoria').innerHTML =
-        ops(cats.filter(c => c.tipo === t), l.categoria_id);
+        ops(cats.filter(c => c.tipo === t)
+          .sort((a, b) => (a.nome || '').localeCompare(b.nome || '', 'pt-BR', { sensitivity: 'base' })),
+          l.categoria_id);
     }
     document.getElementById('flTipo').addEventListener('change', encherCategorias);
     encherCategorias();
