@@ -452,7 +452,7 @@
         return;
       }
       const lista = await db(supabaseClient.from('compromisso')
-        .select('id,titulo,tipo,situacao,inicio,obs,google_event_id').eq('negocio_id', id)
+        .select('id,titulo,tipo,situacao,inicio,fim,obs,google_event_id').eq('negocio_id', id)
         .order('inicio', { ascending: true }), 'carregar as ações');
       const pend = lista.filter(c => c.situacao === 'marcado' || c.situacao === 'remarcado');
       const hist = lista.filter(c => !pend.includes(c)).reverse();
@@ -480,6 +480,7 @@
               <button class="btn btn-mini" type="button" data-resposta="nao">Não</button>
             </div>
           </div>` : ''}
+          <button class="btn btn-mini" type="button" data-editar="${c.id}">Editar</button>
           <button class="acao-excluir" type="button" data-excluir="${c.id}" title="Excluir ação" aria-label="Excluir ação">✕</button>
         </div>`;
       };
@@ -499,6 +500,11 @@
         await db(supabaseClient.from('compromisso').delete().eq('id', c.id), 'excluir a ação');
         avisar('Ação excluída.');
         await desenharAcoes();
+      }));
+
+      // "Editar" reaproveita o painel da "+ Ação", já preenchido.
+      caixa.querySelectorAll('[data-editar]').forEach(b => b.addEventListener('click', () => {
+        abrirPainelAcao(lista.find(x => x.id === b.dataset.editar));
       }));
 
       // "Feita" abre a pergunta em vez de gravar direto: Sim marca como
@@ -534,15 +540,27 @@
     desenharAcoes();
 
     const painelAcao = document.getElementById('negAcaoPainel');
-    document.getElementById('negAcaoNova').addEventListener('click', () => {
-      if (!painelAcao.hidden) { painelAcao.hidden = true; return; }
-      document.getElementById('negAcaoTexto').value = '';
-      document.getElementById('negAcaoMotivo').value = '';
-      document.getElementById('negAcaoQuando').value = Plataforma.paraCampoDataHora(Plataforma.proximaHoraCheia());
+    // O mesmo painel serve para criar e para editar: `editando` guarda a ação
+    // aberta (null = nova). Título e botão mudam para não deixar dúvida.
+    let editando = null;
+    function abrirPainelAcao(c) {
+      editando = c || null;
+      painelAcao.querySelector('.cliente-novo-titulo').textContent = c ? 'Editar ação' : 'Nova ação';
+      document.getElementById('negAcaoSalvar').textContent = c ? 'Salvar alteração' : 'Agendar ação';
+      document.getElementById('negAcaoTexto').value = c ? c.titulo : '';
+      document.getElementById('negAcaoMotivo').value = c ? (c.obs || '') : '';
+      document.getElementById('negAcaoTipo').value = c ? c.tipo : 'ligacao';
+      document.getElementById('negAcaoQuando').value = Plataforma.paraCampoDataHora(
+        c ? new Date(c.inicio) : Plataforma.proximaHoraCheia());
       painelAcao.hidden = false;
+      painelAcao.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       document.getElementById('negAcaoTexto').focus();
+    }
+    document.getElementById('negAcaoNova').addEventListener('click', () => {
+      if (!painelAcao.hidden && !editando) { painelAcao.hidden = true; return; }
+      abrirPainelAcao(null);
     });
-    document.getElementById('negAcaoCancelar').addEventListener('click', () => { painelAcao.hidden = true; });
+    document.getElementById('negAcaoCancelar').addEventListener('click', () => { painelAcao.hidden = true; editando = null; });
 
     document.getElementById('negAcaoSalvar').addEventListener('click', async () => {
       const botao = document.getElementById('negAcaoSalvar');
@@ -556,8 +574,25 @@
 
       // Mesma trava contra clique duplo da janela de agendar.
       if (botao.dataset.salvando) return;
-      botao.dataset.salvando = '1'; botao.disabled = true; botao.textContent = 'Agendando…';
+      botao.dataset.salvando = '1'; botao.disabled = true; botao.textContent = editando ? 'Salvando…' : 'Agendando…';
       try {
+        if (editando) {
+          // Mantém a duração que a ação já tinha; só desloca o horário.
+          const dur = editando.fim ? new Date(editando.fim) - new Date(editando.inicio) : 30 * 60000;
+          await Plataforma.atualizarCompromisso(editando.id, {
+            titulo: texto, tipo: document.getElementById('negAcaoTipo').value,
+            obs: document.getElementById('negAcaoMotivo').value.trim() || null,
+            inicio: dtInicio.toISOString(), fim: new Date(dtInicio.getTime() + dur).toISOString(),
+            // Pendente com data nova vira "remarcado"; feita ou cancelada
+            // mantém a situação (a edição ali é só correção do registro).
+            ...(editando.situacao === 'marcado' && dtInicio.getTime() !== new Date(editando.inicio).getTime()
+              ? { situacao: 'remarcado' } : {}),
+          });
+          editando = null;
+          painelAcao.hidden = true;
+          await desenharAcoes();
+          return;
+        }
         let negocioId = id;
         if (id === 'novo') {
           const salvo = await db(supabaseClient.from('negocio')
@@ -578,7 +613,8 @@
         painelAcao.hidden = true;
         await desenharAcoes();
       } finally {
-        delete botao.dataset.salvando; botao.disabled = false; botao.textContent = 'Agendar ação';
+        delete botao.dataset.salvando; botao.disabled = false;
+        botao.textContent = editando ? 'Salvar alteração' : 'Agendar ação';
       }
     });
 

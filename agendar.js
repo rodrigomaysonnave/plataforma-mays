@@ -315,6 +315,17 @@
 
   Plataforma.agendar = agendar;
   Plataforma.gravarCompromisso = gravar;
+  // Edição de compromisso que já existe (ação do funil): grava a mudança e
+  // reespelha no Google; com google_event_id, o 'salvar' atualiza o evento
+  // em vez de criar outro.
+  Plataforma.atualizarCompromisso = async (id, dados) => {
+    const salvo = await db(supabaseClient.from('compromisso')
+      .update(dados).eq('id', id).select('*').single(), 'salvar a alteração');
+    avisar('Ação alterada.');
+    // Cancelada não vive no Google (regra da Agenda): não recria o evento.
+    if (salvo.situacao !== 'cancelado') await espelhar(salvo);
+    return salvo;
+  };
   Plataforma.proximaHoraCheia = proximaHoraCheia;
   Plataforma.paraCampoDataHora = paraCampo;
 
