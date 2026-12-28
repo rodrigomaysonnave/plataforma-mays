@@ -688,6 +688,9 @@ button.cfg-selo-seg.inativo { background: var(--superficie-2); color: var(--text
   display: flex; flex-direction: column; gap: 3px;
 }
 .num-v { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+/* Financeiro mostra o valor inteiro, com centavos, numa linha só. */
+.fi-numeros { grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
+.fi-numeros .num-v { white-space: nowrap; }
 .num-r { font-size: 11.5px; color: var(--texto-fraco); }
 .num-obs { font-size: 10px; color: var(--amarelo); line-height: 1.4; margin-top: 1px; }
 .num-destaque { border-color: var(--dourado); }

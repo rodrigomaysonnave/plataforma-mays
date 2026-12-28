@@ -25,12 +25,6 @@
 
   const brl = v => 'R$ ' + Number(v || 0).toLocaleString('pt-BR',
     { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const brlCurto = v => {
-    const n = Number(v || 0);
-    return Math.abs(n) >= 1000
-      ? 'R$ ' + (n / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' mil'
-      : brl(n);
-  };
   const dataBr = v => v ? new Date(v + 'T12:00:00').toLocaleDateString('pt-BR') : '—';
   const mesAtual = () => hoje().slice(0, 7);
 
@@ -145,14 +139,14 @@
         </div>
       </div>
 
-      <div class="painel-numeros">
-        <div class="num${saldoCaixa < 0 ? ' num-alerta' : ' num-destaque'}" title="Receitas recebidas menos despesas pagas: ${brl(saldoCaixa)}"><span class="num-v">${brlCurto(saldoCaixa)}</span><span class="num-r">Saldo em caixa</span></div>
-        <div class="num fi-receita"><span class="num-v">${brlCurto(recMes)}</span><span class="num-r">Receitas deste mês</span></div>
-        <div class="num fi-despesa"><span class="num-v">${brlCurto(despMes)}</span><span class="num-r">Despesas deste mês</span></div>
-        <div class="num${recMes - despMes >= 0 ? ' num-destaque' : ' num-alerta'}"><span class="num-v">${brlCurto(recMes - despMes)}</span><span class="num-r">Resultado do mês</span></div>
-        <div class="num fi-receita" title="Receitas lançadas, ainda não recebidas, com vencimento depois de hoje: ${brl(recFutura)}"><span class="num-v">${brlCurto(recFutura)}</span><span class="num-r">Receita futura</span></div>
-        <div class="num${recVenc ? ' fi-atencao' : ''}"><span class="num-v">${brlCurto(recVenc)}</span><span class="num-r">A receber vencido</span></div>
-        <div class="num${despVenc ? ' num-alerta' : ''}"><span class="num-v">${brlCurto(despVenc)}</span><span class="num-r">A pagar vencido</span></div>
+      <div class="painel-numeros fi-numeros">
+        <div class="num${saldoCaixa < 0 ? ' num-alerta' : ' num-destaque'}" title="Receitas recebidas menos despesas pagas"><span class="num-v">${brl(saldoCaixa)}</span><span class="num-r">Saldo em caixa</span></div>
+        <div class="num fi-receita"><span class="num-v">${brl(recMes)}</span><span class="num-r">Receitas deste mês</span></div>
+        <div class="num fi-despesa"><span class="num-v">${brl(despMes)}</span><span class="num-r">Despesas deste mês</span></div>
+        <div class="num${recMes - despMes >= 0 ? ' num-destaque' : ' num-alerta'}"><span class="num-v">${brl(recMes - despMes)}</span><span class="num-r">Resultado do mês</span></div>
+        <div class="num fi-receita" title="Receitas lançadas, ainda não recebidas, com vencimento depois de hoje"><span class="num-v">${brl(recFutura)}</span><span class="num-r">Receita futura</span></div>
+        <div class="num${recVenc ? ' fi-atencao' : ''}"><span class="num-v">${brl(recVenc)}</span><span class="num-r">A receber vencido</span></div>
+        <div class="num${despVenc ? ' num-alerta' : ''}"><span class="num-v">${brl(despVenc)}</span><span class="num-r">A pagar vencido</span></div>
       </div>
 
       ${(recVenc || despVenc) ? `
@@ -288,13 +282,13 @@
         </div>
       </div>
 
-      <div class="painel-numeros">
+      <div class="painel-numeros fi-numeros">
         <div class="num${vencido.length ? ' num-alerta' : ''}">
-          <span class="num-v">${brlCurto(soma(vencido))}</span><span class="num-r">Vencido</span></div>
+          <span class="num-v">${brl(soma(vencido))}</span><span class="num-r">Vencido</span></div>
         <div class="num${eHoje.length ? ' fi-atencao' : ''}">
-          <span class="num-v">${brlCurto(soma(eHoje))}</span><span class="num-r">Vence hoje</span></div>
-        <div class="num"><span class="num-v">${brlCurto(soma(semana))}</span><span class="num-r">Próximos 7 dias</span></div>
-        <div class="num"><span class="num-v">${brlCurto(soma(aberto))}</span><span class="num-r">Total em aberto</span></div>
+          <span class="num-v">${brl(soma(eHoje))}</span><span class="num-r">Vence hoje</span></div>
+        <div class="num"><span class="num-v">${brl(soma(semana))}</span><span class="num-r">Próximos 7 dias</span></div>
+        <div class="num"><span class="num-v">${brl(soma(aberto))}</span><span class="num-r">Total em aberto</span></div>
       </div>
 
       ${bloco('Vencido', vencido, 'Passou da data e ninguém baixou. É o único bloco que pede ação hoje.')}
