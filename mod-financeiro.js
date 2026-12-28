@@ -99,6 +99,9 @@
     const despMes = soma(l => !receita(l) && doMes(l));
     const recVenc = soma(l => receita(l) && vencido(l));
     const despVenc = soma(l => !receita(l) && vencido(l));
+    // Receita futura: lançada, ainda não recebida e com vencimento depois de
+    // hoje, em qualquer mês. O que vence hoje ou já venceu fica de fora.
+    const recFutura = soma(l => receita(l) && emAberto(l) && l.vencimento && l.vencimento > d);
 
     // Saldo por conta: inicial mais o que já foi efetivamente pago ou recebido.
     // Previsto não entra: saldo que conta com dinheiro que não chegou engana.
@@ -138,6 +141,7 @@
         <div class="num fi-receita"><span class="num-v">${brlCurto(recMes)}</span><span class="num-r">Receitas deste mês</span></div>
         <div class="num fi-despesa"><span class="num-v">${brlCurto(despMes)}</span><span class="num-r">Despesas deste mês</span></div>
         <div class="num${recMes - despMes >= 0 ? ' num-destaque' : ' num-alerta'}"><span class="num-v">${brlCurto(recMes - despMes)}</span><span class="num-r">Resultado do mês</span></div>
+        <div class="num fi-receita" title="Receitas lançadas, ainda não recebidas, com vencimento depois de hoje: ${brl(recFutura)}"><span class="num-v">${brlCurto(recFutura)}</span><span class="num-r">Receita futura</span></div>
         <div class="num${recVenc ? ' fi-atencao' : ''}"><span class="num-v">${brlCurto(recVenc)}</span><span class="num-r">A receber vencido</span></div>
         <div class="num${despVenc ? ' num-alerta' : ''}"><span class="num-v">${brlCurto(despVenc)}</span><span class="num-r">A pagar vencido</span></div>
       </div>
