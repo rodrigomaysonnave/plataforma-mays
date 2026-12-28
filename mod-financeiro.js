@@ -458,8 +458,17 @@
               <option value="receita"${l.tipo === 'receita' ? ' selected' : ''}>Receita (entra)</option>
               <option value="despesa"${l.tipo === 'despesa' ? ' selected' : ''}>Despesa (sai)</option>
             </select></div>
-          <div class="campo"><label for="flCategoria">Categoria</label>
-            <select id="flCategoria"></select></div>
+          <div class="campo campo-duplo"><label for="flCategoria">Categoria</label>
+            <div class="linha-com-botao" id="flCatEscolha">
+              <select id="flCategoria" style="min-width:0"></select>
+              <button type="button" class="btn" id="flCatMais" title="Nova categoria"
+                      aria-label="Nova categoria">+</button></div>
+            <div class="linha-com-botao" id="flCatNova" style="display:none">
+              <input type="text" id="flCatNome" style="min-width:0" placeholder="Nova categoria"
+                     aria-label="Nome da nova categoria">
+              <button type="button" class="btn btn-primario" id="flCatOk">Criar</button>
+              <button type="button" class="btn" id="flCatCancelar" title="Cancelar"
+                      aria-label="Cancelar">×</button></div></div>
           <div class="campo campo-largo"><label for="flDescricao">Descrição</label>
             <input type="text" id="flDescricao" value="${esc(l.descricao ?? '')}"
                    placeholder="Comissão da venda do MI-103"></div>
@@ -531,6 +540,56 @@
     }
     document.getElementById('flTipo').addEventListener('change', encherCategorias);
     encherCategorias();
+
+    // Categoria nova sem sair da ficha: nasce no tipo escolhido (receita ou
+    // despesa) e já fica selecionada. Nome repetido não duplica, seleciona a
+    // que existe; se ela estava desativada, volta a ficar ativa.
+    function abrirNovaCategoria(abrir) {
+      document.getElementById('flCatEscolha').style.display = abrir ? 'none' : '';
+      document.getElementById('flCatNova').style.display = abrir ? '' : 'none';
+      const campo = document.getElementById('flCatNome');
+      campo.value = '';
+      if (abrir) campo.focus(); else document.getElementById('flCatMais').focus();
+    }
+    async function criarCategoria() {
+      const campo = document.getElementById('flCatNome');
+      const botao = document.getElementById('flCatOk');
+      const nome = campo.value.trim();
+      if (!nome) { campo.focus(); return; }
+      if (botao.disabled) return;
+      botao.disabled = true;
+      try {
+        const tipo = document.getElementById('flTipo').value;
+        const doTipo = await db(supabaseClient.from('categoria_financeira')
+          .select('*').eq('tipo', tipo), 'conferir as categorias');
+        let cat = doTipo.find(c =>
+          (c.nome || '').trim().localeCompare(nome, 'pt-BR', { sensitivity: 'accent' }) === 0);
+        let recado = 'Essa categoria já existia. Deixei selecionada.';
+        if (!cat) {
+          cat = await db(supabaseClient.from('categoria_financeira')
+            .insert({ nome, tipo, ordem: 99 }).select('*').single(), 'criar a categoria');
+          recado = 'Categoria criada.';
+        } else if (!cat.ativo) {
+          await db(supabaseClient.from('categoria_financeira')
+            .update({ ativo: true }).eq('id', cat.id), 'reativar a categoria');
+          recado = 'Essa categoria estava desativada. Reativei e deixei selecionada.';
+        }
+        if (!cats.some(c => c.id === cat.id)) cats.push(cat);
+        document.getElementById('flTipo').value = tipo;
+        l.categoria_id = cat.id;
+        encherCategorias();
+        abrirNovaCategoria(false);
+        avisar(recado);
+      } catch (e) { /* o db() já avisou na tela; o nome digitado continua ali */
+      } finally { botao.disabled = false; }
+    }
+    document.getElementById('flCatMais').addEventListener('click', () => abrirNovaCategoria(true));
+    document.getElementById('flCatCancelar').addEventListener('click', () => abrirNovaCategoria(false));
+    document.getElementById('flCatOk').addEventListener('click', criarCategoria);
+    document.getElementById('flCatNome').addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); criarCategoria(); }
+      if (e.key === 'Escape') { e.preventDefault(); abrirNovaCategoria(false); }
+    });
 
     // Quantas parcelas vão nascer, dito antes de salvar. Descobrir depois que
     // criou 48 linhas é o tipo de surpresa que faz perder a confiança na tela.
