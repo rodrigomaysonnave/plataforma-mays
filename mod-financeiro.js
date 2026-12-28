@@ -109,6 +109,11 @@
       .filter(l => l.conta_id === c.id && l.pago_em)
       .reduce((s, l) => s + (l.tipo === 'receita' ? 1 : -1) * Number(l.valor || 0), 0);
     const saldoTotal = contas.filter(c => c.tipo !== 'cartao').reduce((s, c) => s + saldoDe(c), 0);
+    // Baixado sem conta não entra em saldo nenhum. Sem este aviso, o número
+    // do topo pareceria certo estando incompleto.
+    const semConta = lanc.filter(l => l.pago_em && !l.conta_id).length;
+    const obsSaldo = !contas.some(c => c.tipo !== 'cartao') ? 'Cadastre uma conta para o saldo aparecer'
+      : semConta ? `${semConta} já pago(s) ou recebido(s) sem conta não entram na soma` : '';
 
     // Projeção dos próximos seis meses pelo que já está lançado.
     const meses = [];
@@ -138,6 +143,7 @@
       </div>
 
       <div class="painel-numeros">
+        <div class="num${saldoTotal < 0 ? ' num-alerta' : ' num-destaque'}" title="Soma das contas, sem cartões, só com o que já entrou ou saiu: ${brl(saldoTotal)}"><span class="num-v">${brlCurto(saldoTotal)}</span><span class="num-r">Saldo em caixa</span>${obsSaldo ? `<span class="num-obs">${obsSaldo}</span>` : ''}</div>
         <div class="num fi-receita"><span class="num-v">${brlCurto(recMes)}</span><span class="num-r">Receitas deste mês</span></div>
         <div class="num fi-despesa"><span class="num-v">${brlCurto(despMes)}</span><span class="num-r">Despesas deste mês</span></div>
         <div class="num${recMes - despMes >= 0 ? ' num-destaque' : ' num-alerta'}"><span class="num-v">${brlCurto(recMes - despMes)}</span><span class="num-r">Resultado do mês</span></div>
