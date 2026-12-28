@@ -109,11 +109,14 @@
       .filter(l => l.conta_id === c.id && l.pago_em)
       .reduce((s, l) => s + (l.tipo === 'receita' ? 1 : -1) * Number(l.valor || 0), 0);
     const saldoTotal = contas.filter(c => c.tipo !== 'cartao').reduce((s, c) => s + saldoDe(c), 0);
-    // Baixado sem conta não entra em saldo nenhum. Sem este aviso, o número
-    // do topo pareceria certo estando incompleto.
-    const semConta = lanc.filter(l => l.pago_em && !l.conta_id).length;
-    const obsSaldo = !contas.some(c => c.tipo !== 'cartao') ? 'Cadastre uma conta para o saldo aparecer'
-      : semConta ? `${semConta} já pago(s) ou recebido(s) sem conta não entram na soma` : '';
+    // Saldo em caixa: receitas recebidas menos despesas pagas, com ou sem conta
+    // informada, mais o saldo inicial das contas. Compra no cartão fica de fora:
+    // o dinheiro só sai quando a fatura é paga.
+    const cartoes = new Set(contas.filter(c => c.tipo === 'cartao').map(c => c.id));
+    const noCaixa = l => l.pago_em && !cartoes.has(l.conta_id);
+    const saldoCaixa = contas.filter(c => c.tipo !== 'cartao')
+        .reduce((s, c) => s + Number(c.saldo_inicial || 0), 0)
+      + soma(l => receita(l) && noCaixa(l)) - soma(l => !receita(l) && noCaixa(l));
 
     // Projeção dos próximos seis meses pelo que já está lançado.
     const meses = [];
@@ -143,7 +146,7 @@
       </div>
 
       <div class="painel-numeros">
-        <div class="num${saldoTotal < 0 ? ' num-alerta' : ' num-destaque'}" title="Soma das contas, sem cartões, só com o que já entrou ou saiu: ${brl(saldoTotal)}"><span class="num-v">${brlCurto(saldoTotal)}</span><span class="num-r">Saldo em caixa</span>${obsSaldo ? `<span class="num-obs">${obsSaldo}</span>` : ''}</div>
+        <div class="num${saldoCaixa < 0 ? ' num-alerta' : ' num-destaque'}" title="Receitas recebidas menos despesas pagas: ${brl(saldoCaixa)}"><span class="num-v">${brlCurto(saldoCaixa)}</span><span class="num-r">Saldo em caixa</span></div>
         <div class="num fi-receita"><span class="num-v">${brlCurto(recMes)}</span><span class="num-r">Receitas deste mês</span></div>
         <div class="num fi-despesa"><span class="num-v">${brlCurto(despMes)}</span><span class="num-r">Despesas deste mês</span></div>
         <div class="num${recMes - despMes >= 0 ? ' num-destaque' : ' num-alerta'}"><span class="num-v">${brlCurto(recMes - despMes)}</span><span class="num-r">Resultado do mês</span></div>
