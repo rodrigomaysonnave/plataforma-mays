@@ -433,7 +433,9 @@
       db(supabaseClient.from('categoria_financeira').select('*').eq('ativo', true).order('tipo').order('ordem'), 'categorias'),
       Crud.listaApoio('imovel'),
     ]);
-    const l = id === 'novo' ? { tipo: tipoPadrao || 'despesa', vencimento: hoje() }
+    // Lançamento novo já nasce pago hoje, que é o caso mais comum. Só na criação:
+    // preencher ao abrir um em aberto daria baixa sem querer ao corrigir outro campo.
+    const l = id === 'novo' ? { tipo: tipoPadrao || 'despesa', vencimento: hoje(), pago_em: hoje() }
       : (await db(supabaseClient.from('lancamento').select('*').eq('id', id).limit(1), 'abrir'))[0];
 
     // Só a criação gera série. Editar uma parcela já existente muda aquela
@@ -487,7 +489,9 @@
             <input type="date" id="flVenc" value="${l.vencimento ?? ''}"></div>
           <div class="campo"><label for="flPago">Pago ou recebido em</label>
             <input type="date" id="flPago" value="${l.pago_em ?? ''}">
-            <p class="campo-dica">Em branco = ainda em aberto.</p></div>
+            <p class="campo-dica">${id === 'novo'
+              ? 'Já vem com a data de hoje. Apague se ainda está em aberto.'
+              : 'Em branco = ainda em aberto.'}</p></div>
           <div class="campo"><label for="flComp">Competência</label>
             <input type="month" id="flComp" value="${(l.competencia || '').slice(0, 7)}">
             <p class="campo-dica">Mês a que se refere. Comissão fechada em março e paga em maio
